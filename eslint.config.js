@@ -63,6 +63,12 @@ export default tseslint.config(
     },
   },
   {
+    // Tests may read D1 directly to set up fixtures and assert stored state.
+    // Production code (src/**) stays behind the scoped layer.
+    files: ["**/test/**"],
+    rules: { "no-restricted-syntax": ["error", ...unsafeHtmlSyntax] },
+  },
+  {
     files: ["scripts/**"],
     rules: { "no-console": "off" },
   },

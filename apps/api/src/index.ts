@@ -1,24 +1,39 @@
 import { Hono } from "hono";
-import { securityHeaders } from "@soc/shared";
+import { createDb } from "@soc/db";
+import { getAuth } from "./auth.ts";
+import type { AppEnv } from "./context.ts";
+import { getConfig } from "./env.ts";
+import { headers, sameOrigin } from "./middleware/security.ts";
+import { authRoutes } from "./routes/auth.ts";
+import { orgRoutes } from "./routes/orgs.ts";
+import { sessionRoutes } from "./routes/session.ts";
 
-export interface Env {
-  DB: D1Database;
-}
+export { RateLimiter } from "./rate-limiter.ts";
 
 /** Served at app.{{DOMAIN}}/api/* (same origin as the dashboard, SPEC §5). */
-const app = new Hono<{ Bindings: Env }>().basePath("/api");
+const app = new Hono<AppEnv>().basePath("/api");
+
+app.use("*", headers);
+app.get("/health", (c) => c.json({ ok: true }));
 
 app.use("*", async (c, next) => {
-  await next();
-  for (const [k, v] of Object.entries(securityHeaders("api"))) c.res.headers.set(k, v);
+  const config = getConfig(c.env);
+  c.set("config", config);
+  c.set("db", createDb(c.env));
+  c.set("auth", getAuth(c.env, config));
+  return next();
 });
+app.use("*", sameOrigin);
 
-app.get("/health", (c) => c.json({ ok: true }));
+app.route("/auth", authRoutes);
+app.route("/session", sessionRoutes);
+app.route("/orgs", orgRoutes);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 
 app.onError((err, c) => {
-  console.error("api error", err.name);
+  // Never log request data: it may hold customer or attacker content (SPEC §12).
+  console.error("api error", err.name, err.message.slice(0, 200));
   return c.json({ error: "Something went wrong" }, 500);
 });
 

@@ -1,0 +1,37 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { DnsError, joinTxt, resolve } from "../src/doh.ts";
+import { fakeNet } from "./fake-net.ts";
+
+afterEach(() => vi.restoreAllMocks());
+
+test("joins multi-chunk TXT records and unescapes quotes", () => {
+  expect(joinTxt('"abc" "def"')).toBe("abcdef");
+  expect(joinTxt('"a\\"b"')).toBe('a"b');
+  expect(joinTxt("plain")).toBe("plain");
+});
+
+test("returns answers of the requested type only", async () => {
+  fakeNet({ dns: { "example.com": { A: ["93.184.215.14"], TXT: ['"v=spf1 -all"'] } } });
+  expect(await resolve("example.com", "A")).toEqual(["93.184.215.14"]);
+  expect(await resolve("example.com", "TXT")).toEqual(["v=spf1 -all"]);
+});
+
+test("NXDOMAIN is an empty answer, not an error", async () => {
+  fakeNet({});
+  expect(await resolve("missing.example", "A")).toEqual([]);
+});
+
+test("resolver failure raises DnsError", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("nope", { status: 502 }));
+  await expect(resolve("example.com", "A")).rejects.toBeInstanceOf(DnsError);
+});
+
+test("custom endpoint is honoured", async () => {
+  const spy = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(Response.json({ Status: 0, Answer: [] }));
+  await resolve("example.com", "TXT", "http://127.0.0.1:9999/dns-query");
+  expect(String(spy.mock.calls[0]?.[0])).toMatch(
+    /^http:\/\/127\.0\.0\.1:9999\/dns-query\?name=example\.com&type=TXT$/,
+  );
+});

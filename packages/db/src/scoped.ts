@@ -4,14 +4,7 @@
  * site scopes) ANDed onto the caller's condition; every insert has org_id
  * (and site_id) overwritten. Scope ids cannot be changed through update().
  */
-import {
-  count,
-  eq,
-  sql,
-  type InferInsertModel,
-  type InferSelectModel,
-  type SQL,
-} from "drizzle-orm";
+import { count, eq, sql, type InferSelectModel, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { AnySQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { idSchema } from "@soc/shared";
@@ -21,8 +14,8 @@ export type OrgTable = SQLiteTable & { orgId: AnySQLiteColumn };
 export type SiteTable = OrgTable & { siteId: AnySQLiteColumn };
 
 type ScopeKeys = "orgId" | "siteId";
-export type ScopedInsert<T extends OrgTable> = Omit<InferInsertModel<T>, ScopeKeys>;
-export type ScopedUpdate<T extends OrgTable> = Partial<Omit<InferInsertModel<T>, ScopeKeys>>;
+export type ScopedInsert<T extends OrgTable> = Omit<T["$inferInsert"], ScopeKeys>;
+export type ScopedUpdate<T extends OrgTable> = Partial<Omit<T["$inferInsert"], ScopeKeys>>;
 
 export interface SelectOptions {
   where?: SQL;
@@ -111,7 +104,7 @@ abstract class BaseScope<TBase extends OrgTable> {
 
   async insert<T extends TBase>(
     table: T,
-    values: ScopedInsert<T> | ScopedInsert<T>[],
+    values: NoInfer<ScopedInsert<T> | ScopedInsert<T>[]>,
   ): Promise<void> {
     const list = Array.isArray(values) ? values : [values];
     if (list.length === 0) return;
@@ -120,7 +113,11 @@ abstract class BaseScope<TBase extends OrgTable> {
   }
 
   /** Returns the number of rows changed. */
-  async update<T extends TBase>(table: T, set: ScopedUpdate<T>, where?: SQL): Promise<number> {
+  async update<T extends TBase>(
+    table: T,
+    set: NoInfer<ScopedUpdate<T>>,
+    where?: SQL,
+  ): Promise<number> {
     const clean = stripScopeKeys(set);
     if (Object.keys(clean).length === 0) return 0;
     const res = await this.db

@@ -1,13 +1,15 @@
 import { Hono } from "hono";
 import { securityHeaders } from "@soc/shared";
+import { reverifySites } from "./jobs/reverify.ts";
 
 export interface Env {
   DB: D1Database;
+  /** Local/test only; production uses Cloudflare's resolver. */
+  DOH_URL?: string;
 }
 
 /**
  * Cron Worker (SPEC §4): uptime, rollups, retention, digests, scans.
- * Jobs and cron triggers are added from M1 onward.
  */
 const app = new Hono<{ Bindings: Env }>();
 
@@ -19,10 +21,12 @@ app.use("*", async (c, next) => {
 app.get("/health", (c) => c.json({ ok: true }));
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 
-export type JobHandler = (env: Env, controller: ScheduledController) => Promise<void>;
+export type JobHandler = (env: Env, controller: ScheduledController) => Promise<unknown>;
 
-/** cron expression -> job. Empty until M1. */
-export const JOBS: Readonly<Record<string, JobHandler>> = {};
+/** cron expression (must match wrangler.jsonc triggers) -> job. */
+export const JOBS: Readonly<Record<string, JobHandler>> = {
+  "23 * * * *": (env, controller) => reverifySites(env, controller.scheduledTime),
+};
 
 export default {
   fetch: app.fetch,

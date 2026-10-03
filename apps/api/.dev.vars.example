@@ -1,0 +1,4 @@
+# Copy to .dev.vars (gitignored). Values below are for local development only.
+BETTER_AUTH_SECRET=replace-with-32+-random-characters-for-local-dev
+# Cloudflare's documented always-pass Turnstile test secret.
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA

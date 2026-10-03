@@ -14,6 +14,10 @@ export const FREE_TIER = {
   kvWritesPerDay: 1_000,
   durableObjectRequestsPerDay: 100_000,
   durableObjectRowsWrittenPerDay: 100_000,
+  /** Outbound fetches per Worker invocation (free plan). */
+  subrequestsPerInvocation: 50,
+  /** D1 queries per Worker invocation (free plan). */
+  d1QueriesPerInvocation: 50,
 } as const;
 
 /** Budget target: every projected metric must stay under this share (SPEC §16). */

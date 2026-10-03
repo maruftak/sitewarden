@@ -14,4 +14,18 @@
       "migrations_dir": "../../packages/db/migrations",
     },
   ],
+  "durable_objects": {
+    "bindings": [{ "name": "RATE_LIMITER", "class_name": "RateLimiter" }],
+  },
+  // Free plan requires SQLite-backed Durable Objects.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RateLimiter"] }],
+  // Local development defaults. Secrets (BETTER_AUTH_SECRET, TURNSTILE_SECRET_KEY,
+  // RESEND_API_KEY, OAuth) go in .dev.vars locally and `wrangler secret put` when deployed.
+  "vars": {
+    "ENVIRONMENT": "development",
+    "APP_ORIGIN": "http://localhost:5173",
+    "EMAIL_TRANSPORT": "sink",
+    "EMAIL_FROM": "SOC Platform <no-reply@localhost>",
+    "MAIL_SINK_URL": "http://127.0.0.1:8025/mail",
+  },
 }

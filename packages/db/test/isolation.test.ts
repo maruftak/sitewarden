@@ -22,7 +22,7 @@ let a: Tenant;
 let b: Tenant;
 
 async function makeTenant(name: string): Promise<Tenant> {
-  const orgId = await db.organizations.create(name);
+  const orgId = await db.organizations.create(name, newId());
   const scope = db.forOrg(orgId);
   const site = fixtureFor("sites").row;
   await scope.insert(sites, site as never);

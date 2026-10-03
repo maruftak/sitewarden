@@ -20,6 +20,8 @@ import {
 } from "drizzle-orm/sqlite-core";
 import { INCIDENT_STATUSES, ROLES, SEVERITIES } from "@soc/shared";
 
+export * from "./auth-schema.ts";
+
 const id = () => text("id").primaryKey();
 const orgId = () => text("org_id").notNull();
 const siteId = () => text("site_id").notNull();
@@ -62,6 +64,11 @@ export const sites = sqliteTable(
     secretKeyHash: text("secret_key_hash").notNull(),
     verifyToken: text("verify_token").notNull(),
     verifiedAt: integer("verified_at"),
+    verifyMethod: text("verify_method", { enum: ["dns", "meta", "file"] }),
+    /** Last weekly re-verification attempt (SPEC §6). */
+    verifyCheckedAt: integer("verify_checked_at"),
+    /** Consecutive failed re-verifications; verification is lost at 2 (SPEC §6). */
+    verifyFailures: integer("verify_failures").notNull().default(0),
     methods: json<string[]>("methods")
       .notNull()
       .default(sql`'[]'`),
