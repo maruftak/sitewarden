@@ -59,7 +59,8 @@ function expandV6(ip: string): number[] | null {
   const rest = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
   const fill = 8 - head.length - rest.length;
   if (halves.length === 1 && head.length !== 8) return null;
-  if (fill < 0) return null;
+  // "::" stands for at least one zero group (RFC 4291 §2.2).
+  if (fill < (halves.length === 2 ? 1 : 0)) return null;
   const groups = [...head, ...Array<string>(halves.length === 2 ? fill : 0).fill("0"), ...rest];
   if (groups.length !== 8) return null;
   const out = groups.map((g) => (/^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : NaN));

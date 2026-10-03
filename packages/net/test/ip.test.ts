@@ -44,3 +44,28 @@ test("172.15 and 172.32 are outside the private /12", () => {
   expect(isPublicIp("172.15.0.1")).toBe(true);
   expect(isPublicIp("172.32.0.1")).toBe(true);
 });
+
+test.each([
+  "1:2:3:4:5:6:7",
+  "1:2:3:4:5:6:7:8:9",
+  "1:2:3:4:5:6:7:8::",
+  "::ffff:999.1.1.1",
+  "::ffff:1.2.3",
+  "12345::1",
+  ":::",
+])("malformed IPv6 is never public: %j", (ip) => expect(isPublicIp(ip)).toBe(false));
+
+test.each([
+  ["::ffff:8.8.8.8", true],
+  ["64:ff9b::808:808", true],
+  ["64:ff9b::0a00:0001", false],
+  ["2002:0808:0808::1", true],
+  ["2002:c0a8:0101::1", false],
+  ["100::1", false],
+  ["100:0:0:1::1", true],
+  ["2001:db9::1", true],
+  ["FE80::1", false],
+  ["1:2:3:4:5:6:1.1.1.1", true],
+])("IPv6 forms of IPv4 and special ranges: %s -> %s", (ip, expected) => {
+  expect(isPublicIp(ip)).toBe(expected);
+});

@@ -87,3 +87,61 @@ describe("file", () => {
     expect((await verifyDomain("example.com", TOKEN, "file")).ok).toBe(false);
   });
 });
+
+describe("failure reasons", () => {
+  test("a slow site is explained as a timeout", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : input.toString());
+      if (url.hostname === "cloudflare-dns.com")
+        return Response.json({
+          Status: 0,
+          Answer: [{ name: "x", type: 1, data: "93.184.215.14" }],
+        });
+      throw new DOMException("timed out", "TimeoutError");
+    });
+    expect(await verifyDomain("example.com", TOKEN, "meta")).toEqual({
+      ok: false,
+      reason: "The site took too long to respond",
+    });
+  });
+
+  test("an unexpected network error is explained plainly", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : input.toString());
+      if (url.hostname === "cloudflare-dns.com")
+        return Response.json({
+          Status: 0,
+          Answer: [{ name: "x", type: 1, data: "93.184.215.14" }],
+        });
+      throw new TypeError("connection reset");
+    });
+    expect(await verifyDomain("example.com", TOKEN, "file")).toEqual({
+      ok: false,
+      reason: "Could not reach the site",
+    });
+  });
+
+  test("a DNS outage is explained", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 503 }));
+    expect(await verifyDomain("example.com", TOKEN, "dns")).toEqual({
+      ok: false,
+      reason: "DNS lookup failed (503)",
+    });
+  });
+
+  test("a missing well-known file is explained", async () => {
+    const url = `https://example.com${WELL_KNOWN_PATH}`;
+    fakeNet({
+      dns: { "example.com": PUBLIC },
+      http: { [url]: () => new Response("nope", { status: 404 }) },
+    });
+    expect(await verifyDomain("example.com", TOKEN, "file")).toEqual({
+      ok: false,
+      reason: "The file returned status 404",
+    });
+  });
+
+  test("the meta tag is described for the user", () => {
+    expect(expectedMeta(TOKEN)).toBe(`<meta name="${VERIFY_NAME}" content="${TOKEN}">`);
+  });
+});

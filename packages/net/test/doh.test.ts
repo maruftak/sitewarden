@@ -35,3 +35,17 @@ test("custom endpoint is honoured", async () => {
     /^http:\/\/127\.0\.0\.1:9999\/dns-query\?name=example\.com&type=TXT$/,
   );
 });
+
+test.each([
+  ["network error", () => Promise.reject(new TypeError("down"))],
+  ["non-JSON body", () => Promise.resolve(new Response("<html>"))],
+  ["SERVFAIL", () => Promise.resolve(Response.json({ Status: 2 }))],
+])("%s raises DnsError", async (_label, impl) => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(impl);
+  await expect(resolve("example.com", "A")).rejects.toBeInstanceOf(DnsError);
+});
+
+test("a NOERROR reply with no Answer is empty", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ Status: 0 }));
+  expect(await resolve("example.com", "AAAA")).toEqual([]);
+});

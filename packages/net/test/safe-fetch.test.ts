@@ -82,3 +82,46 @@ test("caps the body size", async () => {
   expect(res.body.length).toBe(1000);
   expect(res.truncated).toBe(true);
 });
+
+test("a redirect without Location is refused", async () => {
+  fakeNet({
+    dns: { "example.com": PUBLIC },
+    http: { "https://example.com/": () => new Response(null, { status: 302 }) },
+  });
+  await expect(safeFetch("https://example.com/")).rejects.toThrow("Redirect without location");
+});
+
+test("a host with no addresses is refused", async () => {
+  fakeNet({ dns: { "empty.example.com": {} } });
+  await expect(safeFetch("https://empty.example.com/")).rejects.toBeInstanceOf(UnsafeTargetError);
+});
+
+test("a body that fits is returned whole across chunks", async () => {
+  fakeNet({
+    dns: { "example.com": PUBLIC },
+    http: {
+      "https://example.com/": () =>
+        new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(new TextEncoder().encode("ab"));
+              c.enqueue(new TextEncoder().encode("cd"));
+              c.close();
+            },
+          }),
+        ),
+    },
+  });
+  expect(await safeFetch("https://example.com/", { maxBytes: 4 })).toMatchObject({
+    body: "abcd",
+    truncated: false,
+  });
+});
+
+test("an empty body is fine", async () => {
+  fakeNet({
+    dns: { "example.com": PUBLIC },
+    http: { "https://example.com/": () => new Response(null, { status: 204 }) },
+  });
+  expect(await safeFetch("https://example.com/")).toMatchObject({ status: 204, body: "" });
+});
