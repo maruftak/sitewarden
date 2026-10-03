@@ -8,7 +8,9 @@ Agent-maintained milestone log. See SPEC.md Section 17.
 | --------------------------- | ---------------------------------- | ------------------ |
 | Setup                       | Done (2026-10-03)                  | Repo, SPEC.md, git |
 | M0 Foundations              | Done (2026-10-03)                  | See below          |
-| M1 Accounts, orgs and sites | Done, awaiting review (2026-10-03) | See below          |
+| M1 Accounts, orgs and sites | Done (2026-10-03)                  | See below          |
+| MVP Step 0: M1 hardening    | Done, awaiting review (2026-10-03) | See below          |
+| MVP Step 1                  | Not started                        |                    |
 | M2 Ingest and first data    | Not started                        |                    |
 
 ## Working values
@@ -91,8 +93,45 @@ Agent-maintained milestone log. See SPEC.md Section 17.
 
 - **Coverage gate is 80% lines per package; SPEC asks for 90% (95% in detections).** Gaps: db 80%, shared 81%, jobs 83%. Raise the thresholds as M2/M3 add tests.
 - New-device login email and member invitations deferred to M4.
-- Passkey flows are wired but not E2E-tested (they need a virtual authenticator). Add one in M2.
+- ~~Passkey flows are wired but not E2E-tested.~~ Done in Step 0.
 - Rate-limit windows reset when an idle limiter Durable Object is evicted. This is acceptable for abuse control, since an active attacker keeps it warm.
+
+## MVP Step 0: M1 hardening — done, awaiting review
+
+- **Security fix (found during this step): MFA bypass in M1.** Better Auth's `get-totp-uri` gave the TOTP secret to an MFA-pending session, and pending sessions could enrol a new factor and be marked verified. Now: those endpoints are blocked, and pending sessions may only call an allowlist (finish step-up, read session, sign out, sign in). Regression tests added. ADR 0007.
+- **Passkey-first sign-in:** passkey button first, browser autofill on the email field (conditional mediation), then Google/GitHub, then the email link. One-time, skippable "Add a passkey so you don't need email next time" page after any sign-in without a passkey (once per session, stored on the session row).
+- **Google and GitHub OAuth:** buttons driven by `GET /api/session/providers`; linking by email only when the provider says it is verified; unverified provider emails can't create, link or sign in (pre-hijack defence); OAuth sessions go through the existing step-up gate; errors shown in plain English on `/login`.
+- **Own backup codes:** 10 × 50-bit Crockford codes, SHA-256 (user-bound) at rest in `backup_codes`, set replaced on regeneration, issued with the first factor and after recovery. Better Auth's codes are off. Recovery: "Lost your phone? Use a backup code" → session MFA-verified → audit entry in every workspace → email to every other owner (or the user when sole owner) → "Set up a new second step" (passkey or new authenticator) → fresh codes.
+- **Coverage gates raised to 90%** (lines, statements, functions) for `apps/api`, `packages/net`, `apps/jobs`; branches 85% (api) and 90% (net, jobs).
+- **ADR 0006:** weekly re-check ceiling (8/hour ≈ 1,344 sites/week) and the scale path. **ADR 0007:** auth hardening.
+- Migration `0002_hardening_backup_codes.sql`: `backup_codes` table, `sessions.passkey_prompt_at`.
+
+### Suite results (local, 2026-10-03)
+
+| Suite                                                | Result                                                                            |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------- |
+| api (auth, OAuth, account, session, config, cookies) | 117 passed                                                                        |
+| net / jobs / db / shared / dashboard unit            | 98 / 14 / 96 / 26 / 25 passed                                                     |
+| scripts (budget, ESLint rules)                       | 15 passed                                                                         |
+| E2E Playwright: Chromium, Firefox, WebKit, Pixel 7   | 33 passed, 11 skipped (passkey runs on desktop Chromium only; screenshots opt-in) |
+| Coverage, lines / branches                           | api 99% / 87%, net 99% / 92%, jobs 100% / 100%, dashboard lib 89%                 |
+| lint, typecheck, format, build, budget, audit high   | clean (dashboard 139 KB JS gzipped)                                               |
+
+### Deviations
+
+- Backup codes are hashed as `SHA-256("backup:v1:" + userId + ":" + code)`: still SHA-256 as asked, but bound to the user. No server-side pepper (see Known issues).
+- The passkey prompt shows once per session (every sign-in without a passkey, including users who already have a passkey on another device), not once per account.
+- Three existing API assertions changed from `toEqual` to `toMatchObject` because `/api/session` gained fields (`mfa.totp`, `mfa.passkeys`, `mfa.backupCodesLeft`, `passkeyPrompt`). The onboarding E2E now skips the new passkey prompt. Same behaviour checked otherwise.
+- `VITE_OAUTH_PROVIDERS` removed; the API is the single source of which providers exist.
+- New E2E specs use their own `CF-Connecting-IP` (documentation range) so per-IP auth limits don't couple specs. Cloudflare overwrites this header when deployed.
+- IPv6 parser in `packages/net` now rejects `::` that stands for zero groups (e.g. `1:2:3:4:5:6:7:8::`); found by the new tests.
+
+### Known issues
+
+- 50-bit codes with plain SHA-256 can be brute-forced offline if the database leaks (attacker still needs the email or OAuth account). An HMAC pepper from a Worker secret would close this. Owner decision.
+- Re-verify counts a DNS resolver outage as a customer failure; two in a row withdraw verification (ADR 0006).
+- `packages/db` (83%) and `packages/shared` (81%) still use the 80% gate; Step 0 scope was auth, session, MFA, CSRF, cookies, net and the re-check job.
+- OAuth is tested against faked provider responses only. Real Google/GitHub apps (client ids, callback URLs) still need creating before staging.
 
 ## Open issues for the owner
 
@@ -101,6 +140,8 @@ Agent-maintained milestone log. See SPEC.md Section 17.
 3. **10 ms CPU** per request for HMAC + Zod + decoding on 100-event batches: benchmark in M2.
 4. **Global write-budget guard** must be a Durable Object counter, not KV (1,000 KV writes/day).
 
-## Next: M2 Ingest and first data
+## Next: MVP Step 1 (not started; waiting for review)
+
+## Then: M2 Ingest and first data
 
 Ingest Worker (`/v1/collect`, `/v1/events`), key auth, HMAC and replay checks, enrichment, bot classification, Analytics Engine; browser snippet served from Pages; edge connector with customer-side Durable Object buffering (ADR 0004); Node SDK; dashboard overview, Live, Visitors and Bots. Plan will be posted before code.
