@@ -57,10 +57,13 @@ describe("backup code format", () => {
     expect(normalizeBackupCode("ABCDE-FGHU1")).toBeNull();
   });
 
-  test("hashes are SHA-256 hex and bound to the user", async () => {
-    const a = await hashBackupCode("user-a", "ABCDEFGH1K");
-    expect(a).toMatch(/^[0-9a-f]{64}$/);
-    expect(await hashBackupCode("user-b", "ABCDEFGH1K")).not.toBe(a);
+  test("hashes are HMAC-SHA-256, bound to the user and the server secret", async () => {
+    const secret = "s".repeat(32);
+    const a = await hashBackupCode(secret, "user-a", "ABCDEFGH1K");
+    expect(a).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(await hashBackupCode(secret, "user-a", "ABCDEFGH1K")).toBe(a);
+    expect(await hashBackupCode(secret, "user-b", "ABCDEFGH1K")).not.toBe(a);
+    expect(await hashBackupCode("t".repeat(32), "user-a", "ABCDEFGH1K")).not.toBe(a);
   });
 });
 
@@ -90,7 +93,9 @@ describe("making backup codes", () => {
       expect(stored).not.toContain(c);
       expect(stored).not.toContain(c.replace("-", ""));
     }
-    expect(rows.every((r) => /^[0-9a-f]{64}$/.test(r.code_hash) && r.used_at === null)).toBe(true);
+    expect(rows.every((r) => /^[A-Za-z0-9_-]{43}$/.test(r.code_hash) && r.used_at === null)).toBe(
+      true,
+    );
   });
 
   test("Better Auth's own backup codes are switched off", async () => {

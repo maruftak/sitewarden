@@ -74,9 +74,10 @@ export const accountRoutes = new Hono<AppEnv>()
       );
     }
     const userId = c.var.session.user.id;
+    const secret = c.var.config.BETTER_AUTH_SECRET;
     const codes = generateBackupCodes();
     const hashes = await Promise.all(
-      codes.map((code) => hashBackupCode(userId, normalizeBackupCode(code) ?? code)),
+      codes.map((code) => hashBackupCode(secret, userId, normalizeBackupCode(code) ?? code)),
     );
     await c.var.db.users.replaceBackupCodes(userId, hashes);
     await c.var.db.users.auditAccountEvent(userId, {
@@ -104,7 +105,10 @@ export const accountRoutes = new Hono<AppEnv>()
     const normalized = normalizeBackupCode(c.req.valid("json").code);
     const used =
       normalized !== null &&
-      (await c.var.db.users.consumeBackupCode(user.id, await hashBackupCode(user.id, normalized)));
+      (await c.var.db.users.consumeBackupCode(
+        user.id,
+        await hashBackupCode(c.var.config.BETTER_AUTH_SECRET, user.id, normalized),
+      ));
     if (!used) {
       return c.json({ error: "That backup code didn't work", code: "invalid_code" }, 400);
     }

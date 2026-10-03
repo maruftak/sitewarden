@@ -1,4 +1,4 @@
-import { randomBytes, sha256Hex } from "./crypto.ts";
+import { hmacBase64Url, randomBytes } from "./crypto.ts";
 
 /**
  * Our own backup codes (ADR 0007). Crockford base32 without I, L, O or U, so
@@ -34,7 +34,14 @@ export function normalizeBackupCode(input: string): string | null {
   return cleaned;
 }
 
-/** SHA-256 bound to the user, so equal codes for two users never share a hash. */
-export function hashBackupCode(userId: string, normalized: string): Promise<string> {
-  return sha256Hex(`backup:v1:${userId}:${normalized}`);
+/**
+ * HMAC-SHA-256 keyed by the server secret (a pepper) and bound to the user.
+ * A leaked database alone is not enough to brute-force the 50-bit codes.
+ */
+export function hashBackupCode(
+  secret: string,
+  userId: string,
+  normalized: string,
+): Promise<string> {
+  return hmacBase64Url(secret, `backup:v2:${userId}:${normalized}`);
 }
