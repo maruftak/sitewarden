@@ -4,6 +4,7 @@ import { getAuth } from "./auth.ts";
 import type { AppEnv } from "./context.ts";
 import { getConfig } from "./env.ts";
 import { headers, sameOrigin } from "./middleware/security.ts";
+import { accountRoutes } from "./routes/account.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { orgRoutes } from "./routes/orgs.ts";
 import { sessionRoutes } from "./routes/session.ts";
@@ -27,6 +28,7 @@ app.use("*", sameOrigin);
 
 app.route("/auth", authRoutes);
 app.route("/session", sessionRoutes);
+app.route("/account", accountRoutes);
 app.route("/orgs", orgRoutes);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));

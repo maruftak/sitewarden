@@ -12,33 +12,79 @@ const DAY_S = 86_400;
 export const SESSION_IDLE_S = 7 * DAY_S;
 export const SESSION_ABSOLUTE_MS = 30 * DAY_S * 1000;
 const MAGIC_LINK_TTL_S = 10 * 60;
+const PASSKEY_SIGN_IN = "/passkey/verify-authentication";
+
+const AUTH = "/api/auth";
 
 /** Paths whose successful completion proves a second factor on the current session. */
-export const MFA_PROOF_PATHS = new Set([
-  "/api/auth/two-factor/verify-totp",
-  "/api/auth/two-factor/verify-backup-code",
-  "/api/auth/passkey/verify-registration",
+export const MFA_PROOF_PATHS: ReadonlySet<string> = new Set([
+  `${AUTH}/two-factor/verify-totp`,
+  `${AUTH}/passkey/verify-registration`,
 ]);
 
 /** Paths that weaken account security; they need a recent second factor. */
-export const REAUTH_PATHS = new Set([
-  "/api/auth/two-factor/disable",
-  "/api/auth/two-factor/generate-backup-codes",
-  "/api/auth/passkey/delete-passkey",
+export const REAUTH_PATHS: ReadonlySet<string> = new Set([
+  `${AUTH}/two-factor/disable`,
+  `${AUTH}/passkey/delete-passkey`,
 ]);
+
+/** Paths that may rotate the session token; MFA state is carried to the new session. */
+export const ROTATING_PATHS: ReadonlySet<string> = new Set([
+  `${AUTH}/two-factor/enable`,
+  `${AUTH}/two-factor/disable`,
+  `${AUTH}/two-factor/verify-totp`,
+  `${AUTH}/passkey/verify-registration`,
+]);
+
+/**
+ * Better Auth endpoints we never serve. get-totp-uri hands the TOTP secret to
+ * any session (with allowPasswordless), so it would let an MFA-pending session
+ * pass step-up. Backup codes are our own (routes/account.ts, ADR 0007).
+ */
+export const BLOCKED_PATHS: ReadonlySet<string> = new Set([
+  `${AUTH}/two-factor/get-totp-uri`,
+  `${AUTH}/two-factor/verify-backup-code`,
+  `${AUTH}/two-factor/generate-backup-codes`,
+  `${AUTH}/two-factor/view-backup-codes`,
+  `${AUTH}/two-factor/send-otp`,
+  `${AUTH}/two-factor/verify-otp`,
+]);
+
+/** Everything an MFA-pending session may call: finish step-up, read state, or leave. */
+const PENDING_PATHS: ReadonlySet<string> = new Set([
+  `${AUTH}/get-session`,
+  `${AUTH}/sign-out`,
+  `${AUTH}/two-factor/verify-totp`,
+  `${AUTH}/passkey/generate-authenticate-options`,
+  `${AUTH}/passkey/verify-authentication`,
+]);
+const PENDING_PREFIXES = [`${AUTH}/sign-in/`, `${AUTH}/magic-link/`, `${AUTH}/callback/`];
+
+export function allowedWhileMfaPending(path: string): boolean {
+  return PENDING_PATHS.has(path) || PENDING_PREFIXES.some((p) => path.startsWith(p));
+}
+
+/** Providers the dashboard may offer, in display order. */
+export function oauthProviders(config: Config): ("google" | "github")[] {
+  const out: ("google" | "github")[] = [];
+  if (config.GOOGLE_CLIENT_ID && config.GOOGLE_CLIENT_SECRET) out.push("google");
+  if (config.GITHUB_CLIENT_ID && config.GITHUB_CLIENT_SECRET) out.push("github");
+  return out;
+}
 
 function buildAuth(env: Env, config: Config) {
   const social: Parameters<typeof betterAuth>[0]["socialProviders"] = {};
-  if (config.GOOGLE_CLIENT_ID && config.GOOGLE_CLIENT_SECRET) {
+  const providers = oauthProviders(config);
+  if (providers.includes("google")) {
     social.google = {
-      clientId: config.GOOGLE_CLIENT_ID,
-      clientSecret: config.GOOGLE_CLIENT_SECRET,
+      clientId: config.GOOGLE_CLIENT_ID ?? "",
+      clientSecret: config.GOOGLE_CLIENT_SECRET ?? "",
     };
   }
-  if (config.GITHUB_CLIENT_ID && config.GITHUB_CLIENT_SECRET) {
+  if (providers.includes("github")) {
     social.github = {
-      clientId: config.GITHUB_CLIENT_ID,
-      clientSecret: config.GITHUB_CLIENT_SECRET,
+      clientId: config.GITHUB_CLIENT_ID ?? "",
+      clientSecret: config.GITHUB_CLIENT_SECRET ?? "",
     };
   }
   const appUrl = new URL(config.APP_ORIGIN);
@@ -53,11 +99,35 @@ function buildAuth(env: Env, config: Config) {
     telemetry: { enabled: false },
     emailAndPassword: { enabled: false },
     socialProviders: social,
+    // OAuth failures land on the sign-in page with ?error=<code>, not Better Auth's error page.
+    onAPIError: { errorURL: `${config.APP_ORIGIN}/login` },
+    account: {
+      // Implicit linking by email only when the provider says the email is
+      // verified: no provider is trusted by name (ADR 0007).
+      accountLinking: {
+        enabled: true,
+        trustedProviders: [],
+        requireLocalEmailVerified: true,
+        allowDifferentEmails: false,
+      },
+    },
+    user: {
+      // An unverified provider email must never create, link or sign in to an
+      // account: that is how accounts get pre-hijacked.
+      validateUserInfo: ({ user, source }) =>
+        source.method === "oauth" && user.emailVerified !== true
+          ? {
+              error: "email_not_verified",
+              errorDescription: "Your provider has not verified this email address",
+            }
+          : undefined,
+    },
     session: {
       expiresIn: SESSION_IDLE_S,
       updateAge: DAY_S,
       additionalFields: {
         mfaVerifiedAt: { type: "date", required: false, input: false },
+        passkeyPromptAt: { type: "date", required: false, input: false },
       },
     },
     advanced: {
@@ -72,13 +142,18 @@ function buildAuth(env: Env, config: Config) {
     databaseHooks: {
       session: {
         create: {
-          // Passkey sign-in is itself phishing-resistant MFA (SPEC §12).
-          before: async (session, ctx) => ({
-            data: {
-              ...session,
-              mfaVerifiedAt: ctx?.path === "/passkey/verify-authentication" ? new Date() : null,
-            },
-          }),
+          // Passkey sign-in is itself phishing-resistant MFA (SPEC §12), and
+          // needs no "add a passkey" prompt. Every other new session starts unproven.
+          before: async (session, ctx) => {
+            const byPasskey = ctx?.path === PASSKEY_SIGN_IN;
+            return {
+              data: {
+                ...session,
+                mfaVerifiedAt: byPasskey ? new Date() : null,
+                passkeyPromptAt: byPasskey ? new Date() : null,
+              },
+            };
+          },
         },
       },
     },
@@ -100,7 +175,12 @@ function buildAuth(env: Env, config: Config) {
           });
         },
       }),
-      twoFactor({ issuer: PRODUCT_SLUG, allowPasswordless: true }),
+      twoFactor({
+        issuer: PRODUCT_SLUG,
+        allowPasswordless: true,
+        // Better Auth's own codes are switched off: ours are hashed (ADR 0007).
+        backupCodeOptions: { customBackupCodesGenerate: () => [] },
+      }),
       passkey({ rpID: appUrl.hostname, rpName: PRODUCT_SLUG, origin: config.APP_ORIGIN }),
       captcha({
         provider: "cloudflare-turnstile",

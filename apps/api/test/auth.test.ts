@@ -117,13 +117,13 @@ describe("session", () => {
 describe("second factor", () => {
   test("new users have no factor and are not blocked", async () => {
     const { jar } = await signIn();
-    expect((await me(jar)).mfa).toEqual({ enrolled: false, verified: true });
+    expect((await me(jar)).mfa).toMatchObject({ enrolled: false, verified: true });
   });
 
   test("enrolling TOTP verifies the current session", async () => {
     const { jar } = await signIn();
     await enableTotp(jar);
-    expect((await me(jar)).mfa).toEqual({ enrolled: true, verified: true });
+    expect((await me(jar)).mfa).toMatchObject({ enrolled: true, verified: true });
   });
 
   test("a later magic-link sign-in must step up with TOTP", async () => {
@@ -131,7 +131,7 @@ describe("second factor", () => {
     const totp = await enableTotp(first.jar);
     const { jar } = await signIn(first.email);
     const pending = await me(jar);
-    expect(pending.mfa).toEqual({ enrolled: true, verified: false });
+    expect(pending.mfa).toMatchObject({ enrolled: true, verified: false });
     expect(pending.memberships).toEqual([]);
     const blocked = await call("/api/orgs", { jar, csrf: pending.csrfToken, body: { name: "x" } });
     expect(blocked.status).toBe(403);
@@ -159,5 +159,17 @@ describe("second factor", () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ code: "reauth_required" });
     expect((await me(jar)).user.twoFactorEnabled).toBe(true);
+  });
+});
+
+describe("MFA-pending sessions", () => {
+  test("cannot read the TOTP secret to pass step-up", async () => {
+    const first = await signIn();
+    await enableTotp(first.jar);
+    const { jar } = await signIn(first.email);
+    const res = await call("/api/auth/two-factor/get-totp-uri", { jar, body: {} });
+    expect(res.status).toBe(404);
+    expect(await res.text()).not.toContain("otpauth://");
+    expect((await me(jar)).mfa.verified).toBe(false);
   });
 });

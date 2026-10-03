@@ -15,7 +15,7 @@ interface SentMail {
 export const net = {
   mail: [] as SentMail[],
   dns: {} as Record<string, { A?: string[]; TXT?: string[] }>,
-  http: {} as Record<string, () => Response>,
+  http: {} as Record<string, (req: Request) => Response | Promise<Response>>,
 };
 
 export function installFakeNet(): void {
@@ -46,7 +46,7 @@ export function installFakeNet(): void {
       });
     }
     const handler = net.http[url.href];
-    if (handler) return handler();
+    if (handler) return handler(req);
     throw new TypeError(`fake net: no route for ${url.href}`);
   });
 }
@@ -141,7 +141,14 @@ export async function signIn(email = uniqueEmail()): Promise<{ jar: Jar; email: 
 
 export interface Me {
   user: { id: string; email: string; twoFactorEnabled: boolean };
-  mfa: { enrolled: boolean; verified: boolean };
+  mfa: {
+    enrolled: boolean;
+    verified: boolean;
+    totp: boolean;
+    passkeys: number;
+    backupCodesLeft: number;
+  };
+  passkeyPrompt: boolean;
   csrfToken: string;
   memberships: { orgId: string; orgName: string; role: string }[];
 }
@@ -182,4 +189,124 @@ export async function sql(query: string, ...params: unknown[]): Promise<void> {
   await env.DB.prepare(query)
     .bind(...params)
     .run();
+}
+
+export async function sqlAll<T>(query: string, ...params: unknown[]): Promise<T[]> {
+  const res = await env.DB.prepare(query)
+    .bind(...params)
+    .all<T>();
+  return res.results;
+}
+
+/** Makes this session's second-factor proof look `minutes` old. */
+export async function ageMfa(jar: Jar, minutes: number): Promise<void> {
+  const { user } = await me(jar);
+  await sql(
+    "UPDATE sessions SET mfa_verified_at = ? WHERE user_id = ?",
+    Date.now() - minutes * 60_000,
+    user.id,
+  );
+}
+
+export async function makeBackupCodes(jar: Jar): Promise<string[]> {
+  const { csrfToken } = await me(jar);
+  const res = await call("/api/account/backup-codes", { jar, csrf: csrfToken, body: {} });
+  if (res.status !== 200) throw new Error(`backup codes failed: ${res.status} ${await res.text()}`);
+  return ((await res.json()) as { codes: string[] }).codes;
+}
+
+/** Gives the user a passkey row directly (WebAuthn ceremonies are covered in E2E). */
+export async function addPasskeyRow(userId: string): Promise<void> {
+  await sql(
+    "INSERT INTO passkeys (id, public_key, user_id, credential_id, counter, device_type, backed_up) VALUES (?, 'k', ?, ?, 0, 'singleDevice', 0)",
+    crypto.randomUUID(),
+    userId,
+    crypto.randomUUID(),
+  );
+}
+
+export interface ProviderProfile {
+  id: string;
+  email: string;
+  emailVerified: boolean;
+  name?: string;
+}
+
+function unsignedJwt(claims: Record<string, unknown>): string {
+  const b64 = (o: unknown) =>
+    btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  return `${b64({ alg: "RS256", kid: "test" })}.${b64(claims)}.sig`;
+}
+
+/** Fakes Google's and GitHub's token and profile endpoints for one sign-in. */
+export function fakeProvider(provider: "google" | "github", profile: ProviderProfile): void {
+  if (provider === "google") {
+    net.http["https://oauth2.googleapis.com/token"] = () =>
+      Response.json({
+        access_token: "g-access",
+        token_type: "Bearer",
+        expires_in: 3600,
+        id_token: unsignedJwt({
+          iss: "https://accounts.google.com",
+          aud: "google-client-id",
+          sub: profile.id,
+          email: profile.email,
+          email_verified: profile.emailVerified,
+          name: profile.name ?? "Google User",
+          iat: Math.floor(Date.now() / 1000),
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        }),
+      });
+    return;
+  }
+  net.http["https://github.com/login/oauth/access_token"] = () =>
+    Response.json({
+      access_token: "gh-access",
+      token_type: "bearer",
+      scope: "read:user,user:email",
+    });
+  net.http["https://api.github.com/user"] = () =>
+    Response.json({
+      id: Number(profile.id),
+      login: "octo",
+      name: profile.name ?? "Octo",
+      email: null,
+    });
+  net.http["https://api.github.com/user/emails"] = () =>
+    Response.json([{ email: profile.email, primary: true, verified: profile.emailVerified }]);
+}
+
+export interface OAuthResult {
+  jar: Jar;
+  authorizeUrl: URL;
+  callback: Response;
+  location: URL;
+}
+
+/** Runs sign-in/social then the provider callback, as the browser would. */
+export async function oauthSignIn(
+  provider: "google" | "github",
+  profile: ProviderProfile,
+  jar = new Jar(),
+): Promise<OAuthResult> {
+  fakeProvider(provider, profile);
+  const start = await call("/api/auth/sign-in/social", {
+    jar,
+    body: { provider, callbackURL: "/", errorCallbackURL: "/login" },
+  });
+  if (start.status !== 200)
+    throw new Error(`social start failed: ${start.status} ${await start.text()}`);
+  const { url } = (await start.json()) as { url: string };
+  const authorizeUrl = new URL(url);
+  const state = authorizeUrl.searchParams.get("state") ?? "";
+  const callback = await call(
+    `/api/auth/callback/${provider}?code=fake-code&state=${encodeURIComponent(state)}`,
+    { jar },
+  );
+  return {
+    jar,
+    authorizeUrl,
+    callback,
+    location: new URL(callback.headers.get("location") ?? "/", ORIGIN),
+  };
 }

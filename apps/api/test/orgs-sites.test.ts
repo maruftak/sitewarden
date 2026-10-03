@@ -26,6 +26,23 @@ async function addSite(o: Awaited<ReturnType<typeof owner>>, domain: string): Pr
 }
 
 describe("organisations", () => {
+  test("members can read their org; malformed ids are 404", async () => {
+    const o = await owner("Readable");
+    const res = await call(`/api/orgs/${o.orgId}`, { jar: o.jar });
+    expect(await res.json()).toEqual({ org: { id: o.orgId, name: "Readable", role: "owner" } });
+    expect((await call("/api/orgs/not-an-id", { jar: o.jar })).status).toBe(404);
+  });
+
+  test("org creation is rate limited per user per day", async () => {
+    const o = await owner();
+    let last = 0;
+    for (let i = 0; i < 10; i++) {
+      last = (await call("/api/orgs", { jar: o.jar, csrf: o.csrf, body: { name: `O${i}` } }))
+        .status;
+    }
+    expect(last).toBe(429);
+  });
+
   test("owner without a second factor is blocked from org routes", async () => {
     const { jar } = await signIn();
     const { csrfToken } = await me(jar);
