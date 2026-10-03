@@ -35,7 +35,10 @@ export async function skipPasskeyPrompt(page: Page): Promise<void> {
   const heading = page.getByRole("heading", {
     name: "Add a passkey so you don't need email next time",
   });
-  const supported = await page.evaluate(() => "PublicKeyCredential" in window);
+  // Same rule as passkeysSupported() in apps/dashboard/src/lib/passkeys.ts.
+  const supported = await page.evaluate(
+    () => "PublicKeyCredential" in window && typeof navigator.credentials?.get === "function",
+  );
   if (!supported) {
     await expect(page.locator("main h1")).toBeVisible();
     await expect(heading).toHaveCount(0);
