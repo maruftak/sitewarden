@@ -20,7 +20,7 @@ export default defineConfig({
       provider: "istanbul",
       include: ["src/**"],
       reporter: ["text-summary"],
-      thresholds: { lines: 80, statements: 80 },
+      thresholds: { lines: 90, statements: 90, functions: 90, branches: 90 },
     },
     setupFiles: ["./test/setup.ts"],
   },

@@ -117,3 +117,33 @@ test("a run never exceeds the per-invocation batch", async () => {
   for (let i = 0; i < REVERIFY_BATCH + 3; i++) await seedSite({ checkedAt: null });
   expect((await reverifySites(env)).checked).toBe(REVERIFY_BATCH);
 });
+
+test("a pass after one failure resets the failure count", async () => {
+  await clearDue();
+  const now = Date.now();
+  const s = await seedSite({ checkedAt: now - WEEK - 1, failures: 1 });
+  txt[s.domain] = [`${VERIFY_NAME}=${s.token}`];
+  await reverifySites(env, now);
+  expect(await siteRow(s.id)).toMatchObject({ verified_at: 1, verify_failures: 0 });
+});
+
+test("never-checked sites go first, then the longest-waiting", async () => {
+  await clearDue();
+  const now = Date.now();
+  const older = await seedSite({ checkedAt: now - 3 * WEEK });
+  const newer = await seedSite({ checkedAt: now - 2 * WEEK });
+  const never = await seedSite({ checkedAt: null });
+  for (let i = 0; i < REVERIFY_BATCH; i++) await seedSite({ checkedAt: now - WEEK - 1 });
+  await reverifySites(env, now);
+  expect((await siteRow(never.id))?.verify_checked_at).toBe(now);
+  expect((await siteRow(older.id))?.verify_checked_at).toBe(now);
+  expect((await siteRow(newer.id))?.verify_checked_at).toBe(now);
+});
+
+test("a resolver outage counts as a failed check, not a crash", async () => {
+  await clearDue();
+  vi.mocked(globalThis.fetch).mockRejectedValue(new TypeError("network down"));
+  const s = await seedSite({ checkedAt: null });
+  expect(await reverifySites(env)).toMatchObject({ checked: 1, passed: 0, lost: 0 });
+  expect(await siteRow(s.id)).toMatchObject({ verified_at: 1, verify_failures: 1 });
+});
