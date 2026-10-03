@@ -126,7 +126,13 @@ describe("failure reasons", () => {
     expect(await verifyDomain("example.com", TOKEN, "dns")).toEqual({
       ok: false,
       reason: "DNS lookup failed (503)",
+      transient: true,
     });
+  });
+
+  test("a SERVFAIL from the domain's own DNS is not transient", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ Status: 2 }));
+    expect((await verifyDomain("example.com", TOKEN, "dns")).transient).toBeUndefined();
   });
 
   test("a missing well-known file is explained", async () => {

@@ -15,6 +15,16 @@ interface DohAnswer {
 
 export class DnsError extends Error {
   override name = "DnsError";
+  /**
+   * True when our resolver could not be reached or answered garbage: a
+   * platform-side fault, not evidence about the customer's domain.
+   */
+  constructor(
+    message: string,
+    readonly transient = false,
+  ) {
+    super(message);
+  }
 }
 
 const DOH_TIMEOUT_MS = 4000;
@@ -34,11 +44,11 @@ export async function resolve(
       signal: AbortSignal.timeout(DOH_TIMEOUT_MS),
     });
   } catch {
-    throw new DnsError("DNS lookup failed");
+    throw new DnsError("DNS lookup failed", true);
   }
-  if (!res.ok) throw new DnsError(`DNS lookup failed (${res.status})`);
+  if (!res.ok) throw new DnsError(`DNS lookup failed (${res.status})`, true);
   const body: unknown = await res.json().catch(() => null);
-  if (typeof body !== "object" || body === null) throw new DnsError("DNS lookup failed");
+  if (typeof body !== "object" || body === null) throw new DnsError("DNS lookup failed", true);
   const { Status, Answer } = body as { Status?: number; Answer?: DohAnswer[] };
   if (Status === 3) return []; // NXDOMAIN
   if (Status !== 0) throw new DnsError("DNS lookup failed");

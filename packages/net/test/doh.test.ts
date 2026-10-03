@@ -49,3 +49,16 @@ test("a NOERROR reply with no Answer is empty", async () => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ Status: 0 }));
   expect(await resolve("example.com", "AAAA")).toEqual([]);
 });
+
+test("only resolver faults are transient; DNS answers are not", async () => {
+  const outcome = async (impl: () => Promise<Response>) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(impl);
+    const err = await resolve("example.com", "TXT").catch((e: unknown) => e);
+    vi.restoreAllMocks();
+    return (err as DnsError).transient;
+  };
+  expect(await outcome(() => Promise.reject(new TypeError("down")))).toBe(true);
+  expect(await outcome(() => Promise.resolve(new Response("", { status: 503 })))).toBe(true);
+  expect(await outcome(() => Promise.resolve(new Response("<html>")))).toBe(true);
+  expect(await outcome(() => Promise.resolve(Response.json({ Status: 2 })))).toBe(false);
+});

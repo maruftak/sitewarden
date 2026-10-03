@@ -11,7 +11,7 @@ import * as reverify from "../src/jobs/reverify.ts";
 test("the hourly cron runs re-verification with the scheduled time", async () => {
   const spy = vi
     .spyOn(reverify, "reverifySites")
-    .mockResolvedValue({ checked: 0, passed: 0, lost: 0 });
+    .mockResolvedValue({ checked: 0, passed: 0, lost: 0, deferred: 0 });
   const controller = createScheduledController({
     cron: "23 * * * *",
     scheduledTime: 1_700_000_000_000,

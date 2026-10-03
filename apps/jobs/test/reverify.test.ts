@@ -3,7 +3,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createDb } from "@soc/db";
 import { newId, VERIFY_NAME } from "@soc/shared";
 import { JOBS } from "../src/index.ts";
-import { MAX_VERIFY_FAILURES, REVERIFY_BATCH, reverifySites } from "../src/jobs/reverify.ts";
+import {
+  MAX_VERIFY_FAILURES,
+  REVERIFY_BATCH,
+  reverifySites,
+  TRANSIENT_RETRY_MS,
+} from "../src/jobs/reverify.ts";
 
 const WEEK = 7 * 86_400_000;
 let txt: Record<string, string[]> = {};
@@ -75,7 +80,7 @@ test("a still-valid site stays verified and its check time moves on", async () =
   const now = Date.now();
   const s = await seedSite({ checkedAt: now - WEEK - 1 });
   txt[s.domain] = [`${VERIFY_NAME}=${s.token}`];
-  expect(await reverifySites(env, now)).toEqual({ checked: 1, passed: 1, lost: 0 });
+  expect(await reverifySites(env, now)).toEqual({ checked: 1, passed: 1, lost: 0, deferred: 0 });
   expect(await siteRow(s.id)).toMatchObject({
     verified_at: 1,
     verify_checked_at: now,
@@ -140,10 +145,28 @@ test("never-checked sites go first, then the longest-waiting", async () => {
   expect((await siteRow(newer.id))?.verify_checked_at).toBe(now);
 });
 
-test("a resolver outage counts as a failed check, not a crash", async () => {
+test("a resolver outage is deferred: no failure counted, retried within hours", async () => {
   await clearDue();
   vi.mocked(globalThis.fetch).mockRejectedValue(new TypeError("network down"));
+  const now = Date.now();
+  const s = await seedSite({ checkedAt: null, failures: 1 });
+  expect(await reverifySites(env, now)).toMatchObject({ checked: 1, lost: 0, deferred: 1 });
+  expect(await siteRow(s.id)).toMatchObject({
+    verified_at: 1,
+    verify_failures: 1,
+    verify_checked_at: now - WEEK + TRANSIENT_RETRY_MS,
+  });
+  // Not due an hour later; due again once the retry delay has passed.
+  expect((await reverifySites(env, now + 3_600_000)).checked).toBe(0);
+  vi.mocked(globalThis.fetch).mockRejectedValue(new TypeError("still down"));
+  expect(await reverifySites(env, now + TRANSIENT_RETRY_MS + 1)).toMatchObject({ deferred: 1 });
+  expect((await siteRow(s.id))?.verify_failures).toBe(1);
+});
+
+test("a domain whose own DNS fails still counts as a failed check", async () => {
+  await clearDue();
+  vi.mocked(globalThis.fetch).mockResolvedValue(Response.json({ Status: 2 }));
   const s = await seedSite({ checkedAt: null });
-  expect(await reverifySites(env)).toMatchObject({ checked: 1, passed: 0, lost: 0 });
-  expect(await siteRow(s.id)).toMatchObject({ verified_at: 1, verify_failures: 1 });
+  expect(await reverifySites(env)).toMatchObject({ checked: 1, deferred: 0 });
+  expect((await siteRow(s.id))?.verify_failures).toBe(1);
 });

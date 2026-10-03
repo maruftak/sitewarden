@@ -5,6 +5,8 @@ import { FREE_TIER, newId } from "@soc/shared";
 import type { Env } from "../index.ts";
 
 const WEEK_MS = 7 * 86_400_000;
+/** After a resolver outage, the site is due again this soon (not in a week). */
+export const TRANSIENT_RETRY_MS = 6 * 3_600_000;
 /** Failures in a row before verification is withdrawn; one blip should not stop scans. */
 export const MAX_VERIFY_FAILURES = 2;
 /**
@@ -17,13 +19,15 @@ export interface ReverifySummary {
   checked: number;
   passed: number;
   lost: number;
+  /** Checks that could not run (our resolver failed); retried later, not counted. */
+  deferred: number;
 }
 
 /** Weekly ownership re-check (SPEC §6). Active scans stop when verification is lost. */
 export async function reverifySites(env: Env, now = Date.now()): Promise<ReverifySummary> {
   const db = createDb(env);
   const due = await db.jobs.sitesDueForReverify(now - WEEK_MS, REVERIFY_BATCH);
-  const summary: ReverifySummary = { checked: 0, passed: 0, lost: 0 };
+  const summary: ReverifySummary = { checked: 0, passed: 0, lost: 0, deferred: 0 };
 
   for (const site of due) {
     summary.checked += 1;
@@ -35,6 +39,16 @@ export async function reverifySites(env: Env, now = Date.now()): Promise<Reverif
     if (result.ok) {
       summary.passed += 1;
       await scope.update(schema.sites, { verifyCheckedAt: now, verifyFailures: 0 }, where);
+      continue;
+    }
+    if (result.transient) {
+      // Our fault, not the customer's: don't count it, and come back soon.
+      summary.deferred += 1;
+      await scope.update(
+        schema.sites,
+        { verifyCheckedAt: now - WEEK_MS + TRANSIENT_RETRY_MS },
+        where,
+      );
       continue;
     }
     const failures = site.verifyFailures + 1;

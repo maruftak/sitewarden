@@ -13,6 +13,8 @@ export interface VerifyResult {
   ok: boolean;
   /** Plain-English reason shown to the user when ok is false. */
   reason?: string;
+  /** The check could not run because of a platform-side fault; try again later. */
+  transient?: boolean;
 }
 
 export interface VerifyOptions {
@@ -84,6 +86,8 @@ export async function verifyDomain(
       ? { ok: true }
       : { ok: false, reason: "The file was found but its content does not match" };
   } catch (err) {
-    return { ok: false, reason: describe(err) };
+    return err instanceof DnsError && err.transient
+      ? { ok: false, reason: describe(err), transient: true }
+      : { ok: false, reason: describe(err) };
   }
 }
