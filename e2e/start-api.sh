@@ -13,4 +13,8 @@ exec pnpm exec wrangler dev --port 8787 --ip 127.0.0.1 --persist-to "$STATE" --s
   --var TURNSTILE_VERIFY_URL:http://127.0.0.1:8025/siteverify \
   --var EMAIL_TRANSPORT:sink \
   --var MAIL_SINK_URL:http://127.0.0.1:8025/mail \
-  --var DOH_URL:http://127.0.0.1:8025/dns-query
+  --var DOH_URL:http://127.0.0.1:8025/dns-query \
+  --var GOOGLE_CLIENT_ID:e2e-google-client \
+  --var GOOGLE_CLIENT_SECRET:e2e-google-secret \
+  --var GITHUB_CLIENT_ID:e2e-github-client \
+  --var GITHUB_CLIENT_SECRET:e2e-github-secret

@@ -1,0 +1,77 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page } from "@playwright/test";
+
+export const MOCK = "http://127.0.0.1:8025";
+
+export interface Mail {
+  to: string;
+  subject: string;
+  text: string;
+}
+
+export async function lastMail(page: Page, to: string): Promise<Mail> {
+  const res = await page.request.get(`${MOCK}/mail/last?to=${encodeURIComponent(to)}`);
+  expect(res.ok()).toBe(true);
+  return (await res.json()) as Mail;
+}
+
+/** Requests a magic link through the UI and opens it. */
+export async function magicLink(page: Page, email: string): Promise<void> {
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+  await expect(page.getByRole("heading", { name: "We sent you a sign-in link" })).toBeVisible();
+  const { text } = await lastMail(page, email);
+  const link = text.match(/https?:\/\/\S+/)?.[0];
+  expect(link).toBeTruthy();
+  await page.goto(link ?? "");
+}
+
+/** Dismisses the once-per-session "add a passkey" prompt if the browser shows it. */
+export async function skipPasskeyPrompt(page: Page): Promise<void> {
+  const heading = page.getByRole("heading", {
+    name: "Add a passkey so you don't need email next time",
+  });
+  await expect(heading).toBeVisible();
+  await page.getByRole("button", { name: "Skip for now" }).click();
+  await expect(heading).toBeHidden();
+}
+
+export async function expectAccessible(page: Page): Promise<void> {
+  // Measure the settled page, not a frame of the entrance animation.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag22aa"])
+    .analyze();
+  const serious = results.violations.filter(
+    (v) => v.impact === "serious" || v.impact === "critical",
+  );
+  expect(
+    serious.map(
+      (v) =>
+        `${v.id}: ${v.nodes.map((n) => `${n.target.join(" ")} ${n.failureSummary ?? ""}`).join(" | ")}`,
+    ),
+  ).toEqual([]);
+}
+
+/** Reads the backup codes shown on the "Save your backup codes" step. */
+export async function readBackupCodes(page: Page): Promise<string[]> {
+  await expect(page.getByRole("heading", { name: "Save your backup codes" })).toBeVisible();
+  const text = (await page.locator("code").first().textContent()) ?? "";
+  const codes = text.split(/\s+/).filter(Boolean);
+  expect(codes).toHaveLength(10);
+  return codes;
+}
+
+const PROJECT_OCTET: Record<string, number> = { chromium: 1, firefox: 2, webkit: 3, mobile: 4 };
+
+/**
+ * Gives a spec its own client IP (documentation range) so per-IP auth rate
+ * limits don't couple unrelated specs. Local only: Cloudflare overwrites
+ * CF-Connecting-IP in front of deployed Workers.
+ */
+export async function useOwnIp(page: Page, spec: number, project: string): Promise<void> {
+  await page.setExtraHTTPHeaders({
+    "cf-connecting-ip": `198.51.100.${spec * 10 + (PROJECT_OCTET[project] ?? 9)}`,
+  });
+}

@@ -3,42 +3,17 @@
  * end to end in a real browser against the real API Worker. Also proves
  * attacker-style text renders inert and key pages pass axe.
  */
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import * as OTPAuth from "otpauth";
+import {
+  expectAccessible,
+  magicLink,
+  MOCK,
+  readBackupCodes,
+  skipPasskeyPrompt,
+} from "../helpers.ts";
 
-const MOCK = "http://127.0.0.1:8025";
 const XSS = `<img src=x onerror="window.__xss=1">Café "Bistro"`;
-
-async function magicLink(page: Page, email: string): Promise<void> {
-  await page.goto("/login");
-  await page.getByLabel("Email address").fill(email);
-  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
-  await expect(page.getByRole("heading", { name: "We sent you a sign-in link" })).toBeVisible();
-  const res = await page.request.get(`${MOCK}/mail/last?to=${encodeURIComponent(email)}`);
-  expect(res.ok()).toBe(true);
-  const { text } = (await res.json()) as { text: string };
-  const link = text.match(/https?:\/\/\S+/)?.[0];
-  expect(link).toBeTruthy();
-  await page.goto(link ?? "");
-}
-
-async function expectAccessible(page: Page): Promise<void> {
-  // Measure the settled page, not a frame of the entrance animation.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
-  const results = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag22aa"])
-    .analyze();
-  const serious = results.violations.filter(
-    (v) => v.impact === "serious" || v.impact === "critical",
-  );
-  expect(
-    serious.map(
-      (v) =>
-        `${v.id}: ${v.nodes.map((n) => `${n.target.join(" ")} ${n.failureSummary ?? ""}`).join(" | ")}`,
-    ),
-  ).toEqual([]);
-}
 
 test("new owner signs up, secures the account, adds and verifies a site", async ({
   page,
@@ -51,6 +26,7 @@ test("new owner signs up, secures the account, adds and verifies a site", async 
   await expectAccessible(page);
 
   await magicLink(page, email);
+  await skipPasskeyPrompt(page);
   await expect(page.getByRole("heading", { name: "Name your workspace" })).toBeVisible();
   await expectAccessible(page);
 
@@ -67,7 +43,8 @@ test("new owner signs up, secures the account, adds and verifies a site", async 
   const totp = new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secret) });
   await page.getByLabel("Enter the 6-digit code it shows").fill(totp.generate());
   await page.getByRole("button", { name: "Turn on two-factor" }).click();
-  await expect(page.getByRole("heading", { name: "Save your backup codes" })).toBeVisible();
+  await readBackupCodes(page);
+  await expectAccessible(page);
   await page.getByRole("button", { name: "I've saved them, continue" }).click();
 
   await expect(page.getByRole("heading", { name: "Add your first website" })).toBeVisible();
@@ -111,6 +88,7 @@ test("new owner signs up, secures the account, adds and verifies a site", async 
   await expect(page.getByRole("heading", { name: "Confirm it's you" })).toBeVisible();
   await page.getByLabel("6-digit code from your authenticator app").fill(totp.generate());
   await page.getByRole("button", { name: "Confirm" }).click();
+  await skipPasskeyPrompt(page);
   await expect(page.getByRole("heading", { name: "Your websites" })).toBeVisible();
 });
 
