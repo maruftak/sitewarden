@@ -1,0 +1,152 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+
+/*
+ * Direction: an operations log for people who are not security experts.
+ * Warm paper and ink, generous type, one semantic signal palette:
+ * ok (green), attention (amber), alert (red). Colour always carries meaning.
+ * Mono is reserved for machine values: domains, keys, IPs, ids.
+ */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  --paper: oklch(97.6% 0.008 85);
+  --paper-sunk: oklch(94.8% 0.011 85);
+  --paper-raised: oklch(99.3% 0.004 85);
+  --ink: oklch(22% 0.018 160);
+  --ink-soft: oklch(42% 0.016 160);
+  --ink-faint: oklch(58% 0.012 160);
+  --rule: oklch(86% 0.014 85);
+  --rule-strong: oklch(74% 0.016 85);
+
+  --ok: oklch(52% 0.11 155);
+  --ok-wash: oklch(94% 0.04 155);
+  --attention: oklch(62% 0.14 70);
+  --attention-wash: oklch(95% 0.05 85);
+  --alert: oklch(53% 0.18 27);
+  --alert-wash: oklch(95% 0.035 27);
+  --focus: oklch(56% 0.15 250);
+
+  --shadow-raised:
+    0 1px 0 oklch(100% 0 0 / 0.7) inset, 0 1px 2px oklch(30% 0.02 85 / 0.08),
+    0 8px 24px -12px oklch(30% 0.02 85 / 0.18);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: oklch(19% 0.012 165);
+    --paper-sunk: oklch(16% 0.012 165);
+    --paper-raised: oklch(23% 0.014 165);
+    --ink: oklch(93% 0.012 90);
+    --ink-soft: oklch(78% 0.014 90);
+    --ink-faint: oklch(62% 0.012 120);
+    --rule: oklch(31% 0.014 165);
+    --rule-strong: oklch(42% 0.016 165);
+    --ok: oklch(76% 0.13 155);
+    --ok-wash: oklch(30% 0.05 155);
+    --attention: oklch(82% 0.13 80);
+    --attention-wash: oklch(32% 0.05 75);
+    --alert: oklch(72% 0.15 27);
+    --alert-wash: oklch(31% 0.06 27);
+    --focus: oklch(74% 0.13 250);
+    --shadow-raised: 0 1px 0 oklch(100% 0 0 / 0.04) inset, 0 12px 28px -14px oklch(0% 0 0 / 0.6);
+  }
+}
+
+:root[data-theme="dark"] {
+  --paper: oklch(19% 0.012 165);
+  --paper-sunk: oklch(16% 0.012 165);
+  --paper-raised: oklch(23% 0.014 165);
+  --ink: oklch(93% 0.012 90);
+  --ink-soft: oklch(78% 0.014 90);
+  --ink-faint: oklch(62% 0.012 120);
+  --rule: oklch(31% 0.014 165);
+  --rule-strong: oklch(42% 0.016 165);
+  --ok: oklch(76% 0.13 155);
+  --ok-wash: oklch(30% 0.05 155);
+  --attention: oklch(82% 0.13 80);
+  --attention-wash: oklch(32% 0.05 75);
+  --alert: oklch(72% 0.15 27);
+  --alert-wash: oklch(31% 0.06 27);
+  --focus: oklch(74% 0.13 250);
+  --shadow-raised: 0 1px 0 oklch(100% 0 0 / 0.04) inset, 0 12px 28px -14px oklch(0% 0 0 / 0.6);
+}
+
+@theme inline {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+
+  --color-paper: var(--paper);
+  --color-paper-sunk: var(--paper-sunk);
+  --color-paper-raised: var(--paper-raised);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-ok: var(--ok);
+  --color-ok-wash: var(--ok-wash);
+  --color-attention: var(--attention);
+  --color-attention-wash: var(--attention-wash);
+  --color-alert: var(--alert);
+  --color-alert-wash: var(--alert-wash);
+  --color-focus: var(--focus);
+
+  --shadow-raised: var(--shadow-raised);
+
+  --text-display: clamp(1.9rem, 1.4rem + 1.6vw, 2.75rem);
+  --text-display--line-height: 1.08;
+  --text-display--letter-spacing: -0.022em;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@layer base {
+  html {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss02", "tnum";
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    min-height: 100dvh;
+    background:
+      radial-gradient(120% 60% at 100% 0%, var(--paper-sunk) 0%, transparent 55%), var(--paper);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ::selection {
+    background: var(--attention-wash);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.animate-rise {
+  animation: rise 420ms var(--ease-out-expo) both;
+}

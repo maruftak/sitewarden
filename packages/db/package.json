@@ -11,7 +11,8 @@
     "lint": "eslint src test",
     "typecheck": "tsc -p .",
     "test": "vitest run",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@soc/shared": "workspace:*",

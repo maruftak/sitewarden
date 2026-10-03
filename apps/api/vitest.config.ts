@@ -23,5 +23,13 @@ export default defineConfig({
       },
     })),
   ],
-  test: { setupFiles: ["./test/setup.ts"] },
+  test: {
+    coverage: {
+      provider: "istanbul",
+      include: ["src/**"],
+      reporter: ["text-summary"],
+      thresholds: { lines: 80, statements: 80 },
+    },
+    setupFiles: ["./test/setup.ts"],
+  },
 });

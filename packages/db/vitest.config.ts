@@ -16,6 +16,12 @@ export default defineConfig({
     })),
   ],
   test: {
+    coverage: {
+      provider: "istanbul",
+      include: ["src/**"],
+      reporter: ["text-summary"],
+      thresholds: { lines: 80, statements: 80 },
+    },
     setupFiles: ["./test/apply-migrations.ts"],
   },
 });

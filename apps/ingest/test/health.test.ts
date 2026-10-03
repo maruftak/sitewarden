@@ -23,3 +23,15 @@ test("unknown routes return JSON 404", async () => {
   expect(res.status).toBe(404);
   expect(await res.json()).toEqual({ error: "Not found" });
 });
+
+test("errors return a generic 500 without echoing details", async () => {
+  const { Hono } = await import("hono");
+  const { onError } = await import("../src/index.ts");
+  const probe = new Hono().get("/boom", () => {
+    throw new Error("secret detail <script>");
+  });
+  probe.onError(onError);
+  const res = await probe.request("/boom");
+  expect(res.status).toBe(500);
+  expect(await res.text()).not.toContain("secret detail");
+});

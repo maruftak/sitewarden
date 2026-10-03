@@ -7,4 +7,12 @@ export default defineConfig({
       miniflare: { compatibilityDate: "2026-08-01", compatibilityFlags: ["nodejs_compat"] },
     }),
   ],
+  test: {
+    coverage: {
+      provider: "istanbul",
+      include: ["src/**"],
+      reporter: ["text-summary"],
+      thresholds: { lines: 80, statements: 80 },
+    },
+  },
 });

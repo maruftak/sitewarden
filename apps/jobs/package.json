@@ -8,7 +8,8 @@
     "deploy": "wrangler deploy",
     "lint": "eslint src test",
     "typecheck": "tsc -p .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@soc/db": "workspace:*",
