@@ -54,6 +54,19 @@ createServer(async (req, res) => {
       }));
       return json(200, { Status: 0, Answer: answers });
     }
+    if (req.method === "GET" && url.pathname === "/inbox") {
+      // Local dev convenience: newest mail first, as plain text (never HTML).
+      res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+      const list = [...mail]
+        .reverse()
+        .map((m) => `To: ${m.to}\nSubject: ${m.subject}\n\n${m.text}`);
+      res.end(
+        list.length
+          ? list.join("\n\n----------\n\n")
+          : "No mail yet. Request a sign-in link first.",
+      );
+      return;
+    }
     if (url.pathname === "/health") return json(200, { ok: true });
     json(404, {});
   } catch {
