@@ -47,10 +47,33 @@ export interface Membership {
 
 export interface SessionInfo {
   user: { id: string; email: string; name: string; twoFactorEnabled: boolean };
-  mfa: { enrolled: boolean; verified: boolean };
+  mfa: {
+    enrolled: boolean;
+    verified: boolean;
+    totp: boolean;
+    passkeys: number;
+    backupCodesLeft: number;
+  };
+  /** Offer "add a passkey" once on this session. */
+  passkeyPrompt: boolean;
   csrfToken: string;
   memberships: Membership[];
 }
+
+export type OAuthProvider = "google" | "github";
+
+export interface RecoverResult {
+  ok: true;
+  backupCodesLeft: number;
+  next: string;
+}
+
+export const accountApi = {
+  providers: () => api<{ oauth: OAuthProvider[] }>("/session/providers"),
+  skipPasskeyPrompt: () => api<null>("/session/passkey-prompt", { body: {} }),
+  makeBackupCodes: () => api<{ codes: string[] }>("/account/backup-codes", { body: {} }),
+  recover: (code: string) => api<RecoverResult>("/account/recover", { body: { code } }),
+};
 
 export interface Site {
   id: string;

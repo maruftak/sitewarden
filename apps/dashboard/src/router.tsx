@@ -5,6 +5,8 @@ import { AuditPage } from "./routes/audit.tsx";
 import { HomePage } from "./routes/home.tsx";
 import { LoginPage } from "./routes/login.tsx";
 import { MfaPage } from "./routes/mfa.tsx";
+import { PasskeyPromptPage } from "./routes/passkey-prompt.tsx";
+import { RecoverNewFactorPage } from "./routes/recover.tsx";
 import { SecuritySetupPage } from "./routes/security.tsx";
 import { NewSitePage } from "./routes/site-new.tsx";
 import { SiteDetailPage } from "./routes/site-detail.tsx";
@@ -30,6 +32,16 @@ const guarded = (Component: () => React.ReactNode) => () => (
 const routes = [
   createRoute({ getParentRoute: () => root, path: "/login", component: LoginPage }),
   createRoute({ getParentRoute: () => root, path: "/mfa", component: MfaPage }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "/welcome/passkey",
+    component: PasskeyPromptPage,
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "/recover/new-factor",
+    component: RecoverNewFactorPage,
+  }),
   createRoute({
     getParentRoute: () => root,
     path: "/setup/security",

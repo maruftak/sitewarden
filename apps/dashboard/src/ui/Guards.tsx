@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Navigate } from "@tanstack/react-router";
 import { ApiError } from "../lib/api.ts";
+import { passkeysSupported } from "../lib/passkeys.ts";
 import { useSession } from "../lib/session.ts";
 import { Banner } from "./Banner.tsx";
 
@@ -13,7 +14,10 @@ export function Loading({ label = "Loading" }: { label?: string }) {
   );
 }
 
-/** Signed in and second factor satisfied, or redirect to the step that is missing. */
+/**
+ * Signed in and second factor satisfied, or redirect to the step that is
+ * missing. Offers "add a passkey" once per session when the browser can.
+ */
 export function RequireSession({ children }: { children: ReactNode }) {
   const session = useSession();
   if (session.isPending) return <Loading />;
@@ -25,6 +29,7 @@ export function RequireSession({ children }: { children: ReactNode }) {
     );
   if (!session.data) return <Navigate to="/login" />;
   if (!session.data.mfa.verified) return <Navigate to="/mfa" />;
+  if (session.data.passkeyPrompt && passkeysSupported()) return <Navigate to="/welcome/passkey" />;
   return <>{children}</>;
 }
 

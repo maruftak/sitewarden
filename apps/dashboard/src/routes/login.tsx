@@ -1,6 +1,10 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "@tanstack/react-router";
-import { authClient, OAUTH_PROVIDERS } from "../lib/auth-client.ts";
+import { useQuery } from "@tanstack/react-query";
+import { accountApi, type OAuthProvider } from "../lib/api.ts";
+import { authClient } from "../lib/auth-client.ts";
+import { loginErrorMessage } from "../lib/login-errors.ts";
+import { passkeysSupported, startPasskeyAutofill } from "../lib/passkeys.ts";
 import { useRefreshSession, useSession } from "../lib/session.ts";
 import { Banner } from "../ui/Banner.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -9,20 +13,66 @@ import { PageTitle, Panel } from "../ui/Panel.tsx";
 import { Narrow } from "../ui/Shell.tsx";
 import { Turnstile } from "../ui/Turnstile.tsx";
 
-const PROVIDER_LABEL = { google: "Google", github: "GitHub" } as const;
+const PROVIDER_LABEL: Record<OAuthProvider, string> = { google: "Google", github: "GitHub" };
 
+/**
+ * Passkey first (button plus browser autofill on the email field), then
+ * Google/GitHub, then a one-time email link as the fallback.
+ */
 export function LoginPage() {
   const session = useSession();
   const refresh = useRefreshSession();
   const navigate = useNavigate();
+  const providers = useQuery({ queryKey: ["providers"], queryFn: accountApi.providers });
   const [email, setEmail] = useState("");
   const [token, setToken] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() =>
+    loginErrorMessage(new URLSearchParams(window.location.search).get("error")),
+  );
   const [busy, setBusy] = useState(false);
   const onToken = useCallback((t: string | null) => setToken(t), []);
 
+  async function signedIn() {
+    await refresh();
+    await navigate({ to: "/" });
+  }
+  const onAutofill = useRef(signedIn);
+  onAutofill.current = signedIn;
+
+  // Offer saved passkeys in the email field's autofill, once per visit.
+  // Silent if unsupported, or cancelled because the passkey button was used.
+  useEffect(() => {
+    let live = true;
+    void startPasskeyAutofill((opts) => authClient.signIn.passkey(opts)).then((ok) => {
+      if (ok && live) void onAutofill.current();
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
   if (session.data) return <Navigate to="/" />;
+
+  async function passkey() {
+    setError(null);
+    const res = await authClient.signIn.passkey();
+    if (res?.error) {
+      setError("That passkey didn't work. Try again, or use Google, GitHub or an email link.");
+      return;
+    }
+    await signedIn();
+  }
+
+  async function social(provider: OAuthProvider) {
+    setError(null);
+    const res = await authClient.signIn.social({
+      provider,
+      callbackURL: "/",
+      errorCallbackURL: "/login",
+    });
+    if (res.error) setError(loginErrorMessage("oauth_start_failed"));
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -48,17 +98,6 @@ export function LoginPage() {
     setSentTo(email.trim());
   }
 
-  async function passkey() {
-    setError(null);
-    const res = await authClient.signIn.passkey();
-    if (res?.error) {
-      setError("That passkey didn't work. Try again or use an email link.");
-      return;
-    }
-    await refresh();
-    await navigate({ to: "/" });
-  }
-
   if (sentTo) {
     return (
       <Narrow>
@@ -73,17 +112,48 @@ export function LoginPage() {
     );
   }
 
+  const oauth = providers.data?.oauth ?? [];
+
   return (
     <Narrow>
       <PageTitle eyebrow="Sign in" title="Is your website OK?">
         Sign in to see who visits, which bots crawl it and every attack attempt, explained plainly.
       </PageTitle>
-      <Panel>
-        <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
+      <Panel className="flex flex-col gap-6">
+        <div className="flex flex-col gap-2">
+          <Button type="button" onClick={passkey} disabled={!passkeysSupported()}>
+            Sign in with a passkey
+          </Button>
+          <p className="text-sm text-ink-soft">
+            {passkeysSupported()
+              ? "Your fingerprint, face or device PIN. Nothing to type, and it can't be phished."
+              : "This browser can't use passkeys. Use one of the options below."}
+          </p>
+        </div>
+        {oauth.length ? (
+          <div className="flex flex-col gap-2">
+            {oauth.map((p) => (
+              <Button key={p} variant="secondary" type="button" onClick={() => void social(p)}>
+                Continue with {PROVIDER_LABEL[p]}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        {error ? <Banner tone="alert" title={error} /> : null}
+        <form
+          onSubmit={submit}
+          className="flex flex-col gap-5 border-t border-rule pt-6"
+          noValidate
+          aria-labelledby="email-link-heading"
+        >
+          <h2 id="email-link-heading" className="text-sm font-semibold text-ink-soft">
+            Or get a one-time link by email
+          </h2>
           <Field
             label="Email address"
             type="email"
-            autoComplete="email"
+            // "webauthn" lets the browser offer saved passkeys in this field's autofill.
+            autoComplete="username webauthn"
             inputMode="email"
             required
             value={email}
@@ -91,26 +161,10 @@ export function LoginPage() {
             hint="No password. We email you a one-time link."
           />
           <Turnstile onToken={onToken} />
-          {error ? <Banner tone="alert" title={error} /> : null}
-          <Button type="submit" busy={busy} disabled={!email.includes("@")}>
+          <Button type="submit" variant="secondary" busy={busy} disabled={!email.includes("@")}>
             Email me a sign-in link
           </Button>
         </form>
-        <div className="mt-6 flex flex-col gap-2 border-t border-rule pt-6">
-          <Button variant="secondary" type="button" onClick={passkey}>
-            Sign in with a passkey
-          </Button>
-          {OAUTH_PROVIDERS.map((p) => (
-            <Button
-              key={p}
-              variant="secondary"
-              type="button"
-              onClick={() => authClient.signIn.social({ provider: p, callbackURL: "/" })}
-            >
-              Continue with {PROVIDER_LABEL[p]}
-            </Button>
-          ))}
-        </div>
       </Panel>
     </Narrow>
   );

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "@tanstack/react-router";
+import { accountApi, ApiError } from "../lib/api.ts";
 import { authClient } from "../lib/auth-client.ts";
 import { useRefreshSession, useSession } from "../lib/session.ts";
 import { Banner } from "../ui/Banner.tsx";
@@ -8,6 +9,12 @@ import { Field } from "../ui/Field.tsx";
 import { Loading } from "../ui/Guards.tsx";
 import { PageTitle, Panel } from "../ui/Panel.tsx";
 import { Narrow } from "../ui/Shell.tsx";
+
+function recoverError(err: unknown): string {
+  if (err instanceof ApiError && err.status === 429)
+    return "Too many attempts. Please wait a few minutes.";
+  return "That backup code didn't work. Each code works once.";
+}
 
 /** Step-up after a magic-link or OAuth sign-in for users who have a second factor. */
 export function MfaPage() {
@@ -23,19 +30,24 @@ export function MfaPage() {
   if (!session.data) return <Navigate to="/login" />;
   if (session.data.mfa.verified) return <Navigate to="/" />;
   const hasTotp = session.data.user.twoFactorEnabled;
-
-  async function done() {
-    await refresh();
-    await navigate({ to: "/" });
-  }
+  const showCodeForm = hasTotp || backup;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const res = backup
-      ? await authClient.twoFactor.verifyBackupCode({ code: code.trim() })
-      : await authClient.twoFactor.verifyTotp({ code: code.replace(/\s/g, "") });
+    if (backup) {
+      try {
+        await accountApi.recover(code);
+        await refresh();
+        await navigate({ to: "/recover/new-factor" });
+      } catch (err) {
+        setBusy(false);
+        setError(recoverError(err));
+      }
+      return;
+    }
+    const res = await authClient.twoFactor.verifyTotp({ code: code.replace(/\s/g, "") });
     setBusy(false);
     if (res.error) {
       setError(
@@ -45,7 +57,8 @@ export function MfaPage() {
       );
       return;
     }
-    await done();
+    await refresh();
+    await navigate({ to: "/" });
   }
 
   async function passkey() {
@@ -55,7 +68,14 @@ export function MfaPage() {
       setError("That passkey didn't work.");
       return;
     }
-    await done();
+    await refresh();
+    await navigate({ to: "/" });
+  }
+
+  function toggleBackup() {
+    setBackup((v) => !v);
+    setCode("");
+    setError(null);
   }
 
   return (
@@ -66,7 +86,7 @@ export function MfaPage() {
       </PageTitle>
       <Panel>
         <div className="flex flex-col gap-5">
-          {hasTotp ? (
+          {showCodeForm ? (
             <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
               <Field
                 label={backup ? "Backup code" : "6-digit code from your authenticator app"}
@@ -76,25 +96,30 @@ export function MfaPage() {
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
                 error={error}
+                hint={
+                  backup
+                    ? "We'll tell your workspace owners a backup code was used, then help you set up a new second step."
+                    : undefined
+                }
               />
               <Button type="submit" busy={busy} disabled={code.trim().length < 6}>
-                Confirm
+                {backup ? "Use backup code" : "Confirm"}
               </Button>
-              <button
-                type="button"
-                onClick={() => setBackup((v) => !v)}
-                className="self-start text-sm text-ink-soft underline underline-offset-4 hover:text-ink"
-              >
-                {backup
-                  ? "Use your authenticator app instead"
-                  : "Lost your phone? Use a backup code"}
-              </button>
             </form>
           ) : null}
-          <Button variant="secondary" type="button" onClick={passkey}>
-            Use a passkey
-          </Button>
-          {!hasTotp && error ? <Banner tone="alert" title={error} /> : null}
+          {backup ? null : (
+            <Button variant="secondary" type="button" onClick={passkey}>
+              Use a passkey
+            </Button>
+          )}
+          <button
+            type="button"
+            onClick={toggleBackup}
+            className="self-start text-sm text-ink-soft underline underline-offset-4 hover:text-ink"
+          >
+            {backup ? "Go back" : "Lost your phone? Use a backup code"}
+          </button>
+          {!showCodeForm && error ? <Banner tone="alert" title={error} /> : null}
         </div>
       </Panel>
     </Narrow>

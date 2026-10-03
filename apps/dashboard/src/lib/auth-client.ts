@@ -7,8 +7,3 @@ export const authClient = createAuthClient({
   basePath: "/api/auth",
   plugins: [magicLinkClient(), twoFactorClient(), passkeyClient()],
 });
-
-export const OAUTH_PROVIDERS = (import.meta.env.VITE_OAUTH_PROVIDERS ?? "")
-  .split(",")
-  .map((p) => p.trim())
-  .filter((p): p is "google" | "github" => p === "google" || p === "github");

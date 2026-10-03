@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { api, ApiError, setCsrfToken } from "./api.ts";
+import { accountApi, api, ApiError, setCsrfToken } from "./api.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -33,5 +33,40 @@ describe("api", () => {
   test("204 resolves to null", async () => {
     mockFetch(new Response(null, { status: 204 }));
     expect(await api("/x", { method: "DELETE" })).toBeNull();
+  });
+});
+
+describe("accountApi", () => {
+  test.each([
+    ["providers", () => accountApi.providers(), "/api/session/providers", "GET", undefined],
+    [
+      "skipPasskeyPrompt",
+      () => accountApi.skipPasskeyPrompt(),
+      "/api/session/passkey-prompt",
+      "POST",
+      {},
+    ],
+    [
+      "makeBackupCodes",
+      () => accountApi.makeBackupCodes(),
+      "/api/account/backup-codes",
+      "POST",
+      {},
+    ],
+    [
+      "recover",
+      () => accountApi.recover("ABCDE-12345"),
+      "/api/account/recover",
+      "POST",
+      { code: "ABCDE-12345" },
+    ],
+  ] as const)("%s calls the right endpoint", async (_name, run, path, method, body) => {
+    setCsrfToken("tok");
+    const spy = mockFetch(Response.json({}));
+    await run();
+    const [url, init] = spy.mock.calls[0] ?? [];
+    expect(url).toBe(path);
+    expect(init?.method).toBe(method);
+    expect(init?.body === undefined ? undefined : JSON.parse(String(init.body))).toEqual(body);
   });
 });
