@@ -6,7 +6,7 @@
  * Platform-level identity, not tenant data: reached only through the auth
  * adapter and the narrow accessors in index.ts.
  */
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 const date = (name: string) => integer(name, { mode: "timestamp_ms" });
 const bool = (name: string) => integer(name, { mode: "boolean" });
@@ -35,6 +35,8 @@ export const session = sqliteTable(
     userAgent: text("user_agent"),
     /** Set when this session passed a second factor (TOTP, backup code or passkey sign-in). */
     mfaVerifiedAt: date("mfa_verified_at"),
+    /** Set when the "add a passkey" prompt was shown, skipped or made moot on this session. */
+    passkeyPromptAt: date("passkey_prompt_at"),
     createdAt: date("created_at").notNull(),
     updatedAt: date("updated_at").notNull(),
   },
@@ -111,6 +113,23 @@ export const passkey = sqliteTable(
     createdAt: date("created_at"),
   },
   (t) => [index("passkeys_user").on(t.userId), index("passkeys_credential").on(t.credentialID)],
+);
+
+/**
+ * Our own one-time recovery codes (ADR 0007). Only SHA-256 hashes are stored;
+ * the set is replaced whole on regeneration. Not a Better Auth model.
+ */
+export const backupCodes = sqliteTable(
+  "backup_codes",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    codeHash: text("code_hash").notNull(),
+    usedAt: integer("used_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.codeHash] })],
 );
 
 export const AUTH_SCHEMA = { user, session, account, verification, twoFactor, passkey } as const;

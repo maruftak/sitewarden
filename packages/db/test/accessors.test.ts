@@ -77,3 +77,102 @@ test("ipReputation.get reads platform intel", async () => {
   expect(await db().ipReputation.get("203.0.113.7")).toMatchObject({ score: 80, categories: [] });
   expect(await db().ipReputation.get("198.51.100.1")).toBeNull();
 });
+
+async function session(userId: string): Promise<string> {
+  const id = newId();
+  const now = Date.now();
+  await env.DB.prepare(
+    "INSERT INTO sessions (id, token, user_id, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+  )
+    .bind(id, id, userId, now + 1e6, now, now)
+    .run();
+  return id;
+}
+
+async function sessionRow(id: string) {
+  return env.DB.prepare("SELECT mfa_verified_at, passkey_prompt_at FROM sessions WHERE id = ?")
+    .bind(id)
+    .first<{ mfa_verified_at: number | null; passkey_prompt_at: number | null }>();
+}
+
+test("markSessionMfaVerified keeps an earlier proof time when carried across rotation", async () => {
+  const s = await session(await user());
+  await db().users.markSessionMfaVerified(s, new Date(1_000));
+  expect((await sessionRow(s))?.mfa_verified_at).toBe(1_000);
+});
+
+test("markPasskeyPrompted stamps the session", async () => {
+  const s = await session(await user());
+  expect((await sessionRow(s))?.passkey_prompt_at).toBeNull();
+  await db().users.markPasskeyPrompted(s);
+  expect((await sessionRow(s))?.passkey_prompt_at).toBeTypeOf("number");
+  await db().users.markPasskeyPrompted(s, new Date(2_000));
+  expect((await sessionRow(s))?.passkey_prompt_at).toBe(2_000);
+});
+
+test("factors counts TOTP, passkeys and unused backup codes", async () => {
+  const u = await user(true);
+  expect(await db().users.factors(u)).toEqual({ totp: true, passkeys: 0, backupCodesLeft: 0 });
+  await db().users.replaceBackupCodes(u, ["a", "b", "c"]);
+  await db().users.consumeBackupCode(u, "a");
+  expect(await db().users.factors(u)).toEqual({ totp: true, passkeys: 0, backupCodesLeft: 2 });
+  expect((await db().users.factors(newId())).totp).toBe(false);
+});
+
+test("backup codes: one use each, scoped to the user, replaced as a set", async () => {
+  const [a, b] = [await user(), await user()];
+  await db().users.replaceBackupCodes(a, ["h1", "h2"]);
+  expect(await db().users.consumeBackupCode(b, "h1")).toBe(false);
+  expect(await db().users.consumeBackupCode(a, "h1")).toBe(true);
+  expect(await db().users.consumeBackupCode(a, "h1")).toBe(false);
+  expect(await db().users.consumeBackupCode(a, "nope")).toBe(false);
+
+  await db().users.replaceBackupCodes(a, ["h3"]);
+  expect(await db().users.consumeBackupCode(a, "h2")).toBe(false);
+  expect(await db().users.consumeBackupCode(a, "h3")).toBe(true);
+
+  await db().users.replaceBackupCodes(a, []);
+  expect((await db().users.factors(a)).backupCodesLeft).toBe(0);
+});
+
+test("otherOwnerEmails: other owners of the user's orgs, never outsiders", async () => {
+  const me = await user();
+  const coOwner = await user();
+  const admin = await user();
+  const stranger = await user();
+  const shared = await db().organizations.create("Shared", me);
+  const theirs = await db().organizations.create("Theirs", coOwner);
+  await db().organizations.create("Solo", me);
+  await db().organizations.create("Elsewhere", stranger);
+  const add = (org: string, u: string, role: string) =>
+    env.DB.prepare("INSERT INTO memberships (org_id, user_id, role) VALUES (?, ?, ?)")
+      .bind(org, u, role)
+      .run();
+  await add(shared, coOwner, "owner");
+  await add(shared, admin, "admin");
+  await add(theirs, me, "viewer");
+
+  expect(await db().users.otherOwnerEmails(me)).toEqual([`${coOwner}@example.com`]);
+
+  const alone = await user();
+  await db().organizations.create("Alone", alone);
+  expect(await db().users.otherOwnerEmails(alone)).toEqual([]);
+});
+
+test("auditAccountEvent writes one entry per org of the user, in batches", async () => {
+  const me = await user();
+  const stranger = await db().organizations.create("Not mine", await user());
+  const mine: string[] = [];
+  for (let i = 0; i < 30; i++) mine.push(await db().organizations.create(`Org ${i}`, me));
+
+  const n = await db().users.auditAccountEvent(me, { action: "account.test", ip: "198.51.100.9" });
+  expect(n).toBe(30);
+  const rows = await env.DB.prepare(
+    "SELECT org_id, actor_id, target, ip FROM audit_log WHERE action = 'account.test'",
+  ).all<{ org_id: string; actor_id: string; target: string; ip: string }>();
+  expect(rows.results.map((r) => r.org_id).sort()).toEqual(mine.sort());
+  expect(rows.results.map((r) => r.org_id)).not.toContain(stranger);
+  expect(rows.results.every((r) => r.actor_id === me && r.target === me)).toBe(true);
+
+  expect(await db().users.auditAccountEvent(await user(), { action: "x", ip: null })).toBe(0);
+});

@@ -1,9 +1,12 @@
-import { and, asc, count, eq, isNotNull, lt, or, isNull } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
 import { drizzle, type DrizzleD1Database } from "drizzle-orm/d1";
+import { alias } from "drizzle-orm/sqlite-core";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { idSchema, newId, type Id, type Role } from "@soc/shared";
 import {
   AUTH_SCHEMA,
+  auditLog,
+  backupCodes,
   ipReputation,
   memberships,
   organizations,
@@ -41,6 +44,18 @@ export interface UserMembership {
   role: Role;
 }
 
+export interface FactorSummary {
+  totp: boolean;
+  passkeys: number;
+  /** Unused backup codes left. */
+  backupCodesLeft: number;
+}
+
+export interface AccountEvent {
+  action: string;
+  ip: string | null;
+}
+
 export interface ReverifyCandidate {
   orgId: string;
   siteId: string;
@@ -64,7 +79,22 @@ export interface Database {
     memberships(userId: string): Promise<UserMembership[]>;
     /** True when the user has TOTP enabled or at least one passkey (SPEC §12). */
     hasStrongFactor(userId: string): Promise<boolean>;
-    markSessionMfaVerified(sessionId: string): Promise<void>;
+    factors(userId: string): Promise<FactorSummary>;
+    /** Stamps a passed second factor. `at` carries an earlier proof across session rotation. */
+    markSessionMfaVerified(sessionId: string, at?: Date): Promise<void>;
+    markPasskeyPrompted(sessionId: string, at?: Date): Promise<void>;
+    /** Replaces the user's whole backup-code set with these SHA-256 hashes. */
+    replaceBackupCodes(userId: string, codeHashes: string[]): Promise<void>;
+    /** Marks one unused code as used. True only for the single caller that consumed it. */
+    consumeBackupCode(userId: string, codeHash: string): Promise<boolean>;
+    /** Other owners of the user's orgs, deduplicated. Empty when the user is the only owner. */
+    otherOwnerEmails(userId: string): Promise<string[]>;
+    /**
+     * Writes an account-level event into the audit log of every org the user
+     * belongs to. Org ids come from the user's own memberships, never the caller.
+     * Returns how many orgs were written to.
+     */
+    auditAccountEvent(userId: string, event: AccountEvent): Promise<number>;
   };
   /** Cross-tenant reads for the jobs Worker only. Returns ids for re-scoping. */
   jobs: {
@@ -77,6 +107,10 @@ export interface Database {
 }
 
 const MAX_MEMBERSHIPS = 200;
+/** Owners notified on account recovery. Bounds email use and per-invocation subrequests. */
+const MAX_RECOVERY_CONTACTS = 20;
+/** D1 allows 100 bound parameters per statement; an audit row binds 7. */
+const AUDIT_ROWS_PER_STATEMENT = 14;
 
 export function createDb(env: DbEnv): Database {
   const db: DrizzleD1Database = drizzle(env.DB);
@@ -121,11 +155,96 @@ export function createDb(env: DbEnv): Database {
         const [p] = await db.select({ n: count() }).from(passkey).where(eq(passkey.userId, userId));
         return (p?.n ?? 0) > 0;
       },
-      async markSessionMfaVerified(sessionId) {
-        await db
-          .update(session)
-          .set({ mfaVerifiedAt: new Date() })
-          .where(eq(session.id, sessionId));
+      async factors(userId) {
+        const [u] = await db
+          .select({ totp: user.twoFactorEnabled })
+          .from(user)
+          .where(eq(user.id, userId))
+          .limit(1);
+        const [p] = await db.select({ n: count() }).from(passkey).where(eq(passkey.userId, userId));
+        const [b] = await db
+          .select({ n: count() })
+          .from(backupCodes)
+          .where(and(eq(backupCodes.userId, userId), isNull(backupCodes.usedAt)));
+        return { totp: Boolean(u?.totp), passkeys: p?.n ?? 0, backupCodesLeft: b?.n ?? 0 };
+      },
+      async markSessionMfaVerified(sessionId, at = new Date()) {
+        await db.update(session).set({ mfaVerifiedAt: at }).where(eq(session.id, sessionId));
+      },
+      async markPasskeyPrompted(sessionId, at = new Date()) {
+        await db.update(session).set({ passkeyPromptAt: at }).where(eq(session.id, sessionId));
+      },
+      async replaceBackupCodes(userId, codeHashes) {
+        const createdAt = Date.now();
+        const remove = db.delete(backupCodes).where(eq(backupCodes.userId, userId));
+        if (codeHashes.length === 0) {
+          await remove;
+          return;
+        }
+        await db.batch([
+          remove,
+          db
+            .insert(backupCodes)
+            .values(codeHashes.map((codeHash) => ({ userId, codeHash, createdAt }))),
+        ]);
+      },
+      async consumeBackupCode(userId, codeHash) {
+        const res = await db
+          .update(backupCodes)
+          .set({ usedAt: Date.now() })
+          .where(
+            and(
+              eq(backupCodes.userId, userId),
+              eq(backupCodes.codeHash, codeHash),
+              isNull(backupCodes.usedAt),
+            ),
+          )
+          .run();
+        return res.meta.changes === 1;
+      },
+      async otherOwnerEmails(userId) {
+        const mine = alias(memberships, "mine");
+        const myOrgs = db.select({ orgId: mine.orgId }).from(mine).where(eq(mine.userId, userId));
+        const owners = await db
+          .selectDistinct({ email: user.email })
+          .from(memberships)
+          .innerJoin(user, eq(user.id, memberships.userId))
+          .where(
+            and(
+              inArray(memberships.orgId, myOrgs),
+              eq(memberships.role, "owner"),
+              ne(memberships.userId, userId),
+            ),
+          )
+          .orderBy(asc(user.email))
+          .limit(MAX_RECOVERY_CONTACTS);
+        return owners.map((o) => o.email);
+      },
+      async auditAccountEvent(userId, event) {
+        const orgs = await db
+          .select({ orgId: memberships.orgId })
+          .from(memberships)
+          .where(eq(memberships.userId, userId))
+          .limit(MAX_MEMBERSHIPS);
+        const ts = Date.now();
+        const rows = orgs.map(({ orgId }) => ({
+          id: newId(),
+          orgId,
+          actorId: userId,
+          action: event.action,
+          target: userId,
+          ip: event.ip,
+          ts,
+        }));
+        const [first, ...rest] = Array.from(
+          { length: Math.ceil(rows.length / AUDIT_ROWS_PER_STATEMENT) },
+          (_, i) =>
+            db
+              .insert(auditLog)
+              .values(rows.slice(i * AUDIT_ROWS_PER_STATEMENT, (i + 1) * AUDIT_ROWS_PER_STATEMENT)),
+        );
+        if (first) await db.batch([first, ...rest]);
+        return rows.length;
       },
     },
     jobs: {

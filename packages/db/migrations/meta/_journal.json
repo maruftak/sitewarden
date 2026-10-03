@@ -15,6 +15,13 @@
       "when": 1791055323309,
       "tag": "0001_auth_and_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1791060012948,
+      "tag": "0002_hardening_backup_codes",
+      "breakpoints": true
     }
   ]
 }
