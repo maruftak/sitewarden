@@ -27,11 +27,20 @@ export async function magicLink(page: Page, email: string): Promise<void> {
   await page.goto(link ?? "");
 }
 
-/** Dismisses the once-per-session "add a passkey" prompt if the browser shows it. */
+/**
+ * Handles the once-per-session "add a passkey" prompt. Browsers without
+ * WebAuthn (e.g. Playwright's Linux WebKit) must never see it.
+ */
 export async function skipPasskeyPrompt(page: Page): Promise<void> {
   const heading = page.getByRole("heading", {
     name: "Add a passkey so you don't need email next time",
   });
+  const supported = await page.evaluate(() => "PublicKeyCredential" in window);
+  if (!supported) {
+    await expect(page.locator("main h1")).toBeVisible();
+    await expect(heading).toHaveCount(0);
+    return;
+  }
   await expect(heading).toBeVisible();
   await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(heading).toBeHidden();
