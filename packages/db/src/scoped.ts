@@ -1,0 +1,192 @@
+/**
+ * Scoped data layer (SPEC §7). The only way the rest of the codebase reaches
+ * D1. Every select, update and delete gets `org_id = ?` (and `site_id = ?` for
+ * site scopes) ANDed onto the caller's condition; every insert has org_id
+ * (and site_id) overwritten. Scope ids cannot be changed through update().
+ */
+import {
+  count,
+  eq,
+  sql,
+  type InferInsertModel,
+  type InferSelectModel,
+  type SQL,
+} from "drizzle-orm";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
+import type { AnySQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
+import { idSchema } from "@soc/shared";
+import { sites } from "./schema.ts";
+
+export type OrgTable = SQLiteTable & { orgId: AnySQLiteColumn };
+export type SiteTable = OrgTable & { siteId: AnySQLiteColumn };
+
+type ScopeKeys = "orgId" | "siteId";
+export type ScopedInsert<T extends OrgTable> = Omit<InferInsertModel<T>, ScopeKeys>;
+export type ScopedUpdate<T extends OrgTable> = Partial<Omit<InferInsertModel<T>, ScopeKeys>>;
+
+export interface SelectOptions {
+  where?: SQL;
+  orderBy?: SQL | AnySQLiteColumn;
+  limit?: number;
+  offset?: number;
+}
+
+export const DEFAULT_LIMIT = 100;
+export const MAX_LIMIT = 1000;
+
+export class ScopeError extends Error {
+  override name = "ScopeError";
+}
+
+export class NotFoundError extends Error {
+  override name = "NotFoundError";
+}
+
+function assertId(value: string, label: string): void {
+  if (!idSchema.safeParse(value).success) throw new ScopeError(`Invalid ${label}`);
+}
+
+/** AND every condition, each parenthesised so a caller's OR cannot escape the scope. */
+function allOf(...conditions: SQL[]): SQL {
+  return sql.join(
+    conditions.map((c) => sql`(${c})`),
+    sql` and `,
+  );
+}
+
+function clampLimit(limit: number | undefined): number {
+  if (limit === undefined) return DEFAULT_LIMIT;
+  if (!Number.isInteger(limit) || limit < 1) throw new ScopeError("Invalid limit");
+  return Math.min(limit, MAX_LIMIT);
+}
+
+function stripScopeKeys<V extends object>(values: V): V {
+  const copy = { ...values } as Record<string, unknown>;
+  delete copy.orgId;
+  delete copy.siteId;
+  return copy as V;
+}
+
+/**
+ * Shared query logic. `scope` holds the fixed column values for this scope;
+ * `filter(table)` builds the matching WHERE fragment.
+ */
+abstract class BaseScope<TBase extends OrgTable> {
+  protected constructor(protected readonly db: DrizzleD1Database) {}
+
+  protected abstract filter(table: TBase): SQL;
+  protected abstract scopeValues():
+    Record<ScopeKeys, string> | Pick<Record<ScopeKeys, string>, "orgId">;
+
+  private where(table: TBase, extra?: SQL): SQL {
+    return extra ? allOf(this.filter(table), extra) : this.filter(table);
+  }
+
+  async select<T extends TBase>(
+    table: T,
+    opts: SelectOptions = {},
+  ): Promise<InferSelectModel<T>[]> {
+    const base = this.db
+      .select()
+      .from(table as SQLiteTable)
+      .where(this.where(table, opts.where))
+      .$dynamic();
+    const ordered = opts.orderBy ? base.orderBy(opts.orderBy) : base;
+    const rows = await ordered.limit(clampLimit(opts.limit)).offset(opts.offset ?? 0);
+    return rows as InferSelectModel<T>[];
+  }
+
+  async first<T extends TBase>(table: T, where?: SQL): Promise<InferSelectModel<T> | null> {
+    const rows = await this.select(table, { where, limit: 1 });
+    return rows[0] ?? null;
+  }
+
+  async count<T extends TBase>(table: T, where?: SQL): Promise<number> {
+    const rows = await this.db
+      .select({ n: count() })
+      .from(table as SQLiteTable)
+      .where(this.where(table, where));
+    return rows[0]?.n ?? 0;
+  }
+
+  async insert<T extends TBase>(
+    table: T,
+    values: ScopedInsert<T> | ScopedInsert<T>[],
+  ): Promise<void> {
+    const list = Array.isArray(values) ? values : [values];
+    if (list.length === 0) return;
+    const scoped = list.map((v) => ({ ...stripScopeKeys(v), ...this.scopeValues() }));
+    await this.db.insert(table as SQLiteTable).values(scoped as never);
+  }
+
+  /** Returns the number of rows changed. */
+  async update<T extends TBase>(table: T, set: ScopedUpdate<T>, where?: SQL): Promise<number> {
+    const clean = stripScopeKeys(set);
+    if (Object.keys(clean).length === 0) return 0;
+    const res = await this.db
+      .update(table as SQLiteTable)
+      .set(clean as never)
+      .where(this.where(table, where))
+      .run();
+    return res.meta.changes;
+  }
+
+  /** Returns the number of rows deleted. */
+  async delete<T extends TBase>(table: T, where?: SQL): Promise<number> {
+    const res = await this.db
+      .delete(table as SQLiteTable)
+      .where(this.where(table, where))
+      .run();
+    return res.meta.changes;
+  }
+}
+
+export class OrgScope extends BaseScope<OrgTable> {
+  constructor(
+    db: DrizzleD1Database,
+    readonly orgId: string,
+  ) {
+    super(db);
+    assertId(orgId, "org id");
+  }
+
+  protected filter(table: OrgTable): SQL {
+    return eq(table.orgId, this.orgId);
+  }
+
+  protected scopeValues() {
+    return { orgId: this.orgId };
+  }
+
+  /**
+   * Narrow to one site. Throws NotFoundError unless the site belongs to this
+   * org, so a foreign site id can never be used to write into another tenant.
+   */
+  async forSite(siteId: string): Promise<SiteScope> {
+    assertId(siteId, "site id");
+    const site = await this.first(sites, eq(sites.id, siteId));
+    if (!site) throw new NotFoundError("Site not found");
+    return new SiteScope(this.db, this.orgId, siteId);
+  }
+}
+
+class SiteScope extends BaseScope<SiteTable> {
+  /** Not exported as a value: only OrgScope.forSite() can build one, after proving ownership. */
+  constructor(
+    db: DrizzleD1Database,
+    readonly orgId: string,
+    readonly siteId: string,
+  ) {
+    super(db);
+  }
+
+  protected filter(table: SiteTable): SQL {
+    return allOf(eq(table.orgId, this.orgId), eq(table.siteId, this.siteId));
+  }
+
+  protected scopeValues() {
+    return { orgId: this.orgId, siteId: this.siteId };
+  }
+}
+
+export type { SiteScope };

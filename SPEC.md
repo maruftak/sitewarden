@@ -626,7 +626,29 @@ Both sites show live traffic, bots and a security grade; at least 25 of the 30 v
 
 Phase 1 delivers a launchable v1.0 in about 16 weeks of part-time work (roughly 15 hours a week); each milestone ends with tests passing, PROGRESS.md updated and a review stop.
 
-> **PENDING — milestone table not yet supplied.** Original document showed a figure: "build roadmap · 7 milestones, 2 gates, 3 phases". Owner to paste Milestones 0–6, Gate A, Gate B and Phases 1–3 here. No milestone work starts until this section is filled.
+> Drafted by the agent on 2026-10-03 at the owner's request (the original roadmap figure was lost in transfer). See `docs/decisions/0003-roadmap-drafted.md`.
+
+### Phase 1 — v1.0 (weeks 1–16)
+
+| Milestone | Weeks | Scope | Acceptance criteria |
+|---|---|---|---|
+| **M0 Foundations** | 1–2 | pnpm + Turborepo monorepo, strict TypeScript, ESLint (raw-DB-binding ban, `dangerouslySetInnerHTML`/`innerHTML` ban), Prettier, Husky; `packages/shared` (IDs, constants, free-tier limits); `packages/db` (Drizzle schema for all Section 7 tables, first migration, scoped data layer `forOrg`/`forSite`); tenant isolation test harness; free-tier budget simulation script; API, ingest and jobs Worker skeletons with health routes and security headers; wrangler configs; CI (lint, typecheck, test, gitleaks); ADRs | `pnpm lint`, `pnpm typecheck`, `pnpm test` green; isolation suite proves org A cannot read, update, delete or insert into org B; ESLint fails on a raw D1 import outside `packages/db`; budget simulation under 60% of every limit |
+| **M1 Accounts, orgs and sites** | 3–4 | Better Auth (magic link, Google/GitHub OAuth, passkeys, TOTP), Turnstile, organisations and roles, session/CSRF/header controls (Section 12); add site with IDN → Punycode; ownership verification (DNS TXT, meta tag, well-known file) and weekly re-verify cron; `pk_`/`sk_` key issue, hash-at-rest and rotation; audit log; dashboard shell (React + Vite, Simple/Expert toggle, light/dark, empty states) | Sign up → create org → add and verify a site end to end in Playwright; every new route covered by isolation tests; owner/admin cannot skip 2FA |
+| **M2 Ingest and first data** | 5–7 | Ingest Worker (`/v1/collect`, `/v1/events`, `/s.js`), key auth with Cache API, HMAC + timestamp + replay checks, Zod validation, rate limits, enrichment (`request.cf`, IP DB, hosting/Tor flags), bot classification (Section 9.1), Analytics Engine writes; browser snippet (<5 KB gz); edge connector + "Deploy to Cloudflare"; Node SDK (Express, Fastify, Next.js); dashboard: site overview, Live, Visitors, Bots, "waiting for first event" | Snippet, edge connector and Node SDK each deliver events locally and on staging; ingest p95 < 50 ms locally (k6); CPU per batch within the 10 ms free limit; snippet size check in CI |
+| **M3 Detection and incidents** | 8–10 | Rule engine (signature, threshold, sequence, anomaly), decoding pipeline, all 30 v1.0 rules with positive and negative fixtures, per-site Durable Object (sliding windows, event buffer, batched D1 flush, per-site quota and sampling, global write budget guard), incident correlation and risk score, allow/block lists, rule overrides; dashboard: Incidents, Incident detail, Attacker profile, Logins | 95% coverage in `packages/detections`; every rule fires on its positive fixtures and stays silent on negatives; XSS payloads render as inert text in E2E |
+| **Gate A — real traffic** | end of week 10 | MenuBangla and LetsGoTürkiye connected (Section 14 steps 1–3); two-week false-positive review starts | Both sites show live traffic, bots and incidents in production |
+| **M4 Alerts, explanations and response** | 11–12 | Email (Resend), Telegram, Discord, Slack, signed webhook; routing, quiet hours, per-channel caps, one-per-incident + escalation; template summaries, Workers AI summaries with prompt-injection defence; copy-paste block rules (Cloudflare, Nginx, Apache, fail2ban); edge connector block mode + auto-block with safety rules and 24 h undo; IOC export with formula-injection guard | Alert arrives on Telegram and email within 60 s of a Critical incident; no more than one message per incident plus one escalation |
+| **M5 Uptime, scans, reports and operations** | 13–14 | Jobs Worker: uptime checks, TLS expiry, security scan (headers, TLS, exposed files, cookie flags, version disclosure, SPF/DKIM/DMARC) with SSRF guard; hourly rollups, retention cleanup, Tor/bot list refresh; weekly report and daily digest; Uptime, Security scan, Reports, Settings pages; free-tier usage page with 70%/90% warnings; data export and account deletion | Detection validation on staging copies: ≥ 25 of 30 rules triggered and recorded in `detection-validation.md`; retention cron proven by test |
+| **M6 Marketing site, SEO and launch hardening** | 15–16 | Astro site per Section 13 site map (home, features, integrations, use cases, comparisons, free tools, learn, guides, docs, trust, legal pages); structured data, sitemap, OG images, IndexNow; security.txt; ZAP baseline, Semgrep; manual ASVS L2 pentest recorded in `SECURITY-REVIEW.md`; legal checklist (Section 12) | Lighthouse 95+ on every marketing template; no open high/critical findings |
+| **Gate B — public launch** | end of week 16 | Definition of done (v1.0 launch), Section 17 | All boxes ticked; under 5% false positives across both sites over two weeks |
+
+### Phase 2 — reach (after launch)
+
+WordPress plugin (wordpress.org submission), PHP SDK (plain PHP, Laravel), Python SDK (Flask, Django, FastAPI), log forwarding (`/v1/logs`, Vector and Fluent Bit config generator), public status pages, Bangla and Turkish marketing translations, monthly "State of small-site attacks" report.
+
+### Phase 3 — depth
+
+Full WAF / reverse proxy mode, Sigma rule import, honeypot sensors (SENTINEL) as first-party intel, STIX export, Durable Object WebSockets for live views, D1 sharding when needed.
 
 Gate A is the first proof the platform works on real traffic; nothing public launches until Gate B. If MenuBangla turns out to be a WordPress site, pull the WordPress plugin forward from Phase 2 into Milestone 3.
 
@@ -711,4 +733,4 @@ The AI coding agent follows these rules on every task; they exist to keep a larg
 - [ ] Pre-launch pentest done, no open high or critical findings.
 - [ ] Legal checklist complete (Section 12).
 - [ ] Marketing site live on `{{DOMAIN}}`, submitted to Search Console, Lighthouse 95+.
-- [ ] WordPress plugin submitted to wordpress.org.
+- [ ] WordPress plugin submitted to wordpress.org (Phase 2 item; required here only if pulled forward into M3, see Section 15).

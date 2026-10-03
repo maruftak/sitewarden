@@ -1,0 +1,30 @@
+{
+  "name": "soc-platform",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "lint": "turbo run lint && eslint scripts",
+    "typecheck": "turbo run typecheck && tsc -p tsconfig.scripts.json",
+    "test": "turbo run test && vitest run --root scripts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "budget": "node --experimental-strip-types scripts/budget-sim.ts",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.15.17",
+    "eslint": "10.11.0",
+    "husky": "9.1.7",
+    "prettier": "3.9.9",
+    "turbo": "2.11.7",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.71.0",
+    "vitest": "4.1.11"
+  }
+}
