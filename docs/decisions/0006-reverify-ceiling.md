@@ -23,7 +23,7 @@ A site costs up to about 6 subrequests: DoH A + AAAA, the fetch and its redirect
 Two lesser costs grow with site count:
 
 - `sitesDueForReverify` orders by `verify_checked_at` without an index, so every run reads every verified site row. 10,000 sites × 24 runs = 240K rows read/day, 5% of D1's 5M. Fine until well past 10,000 sites; an index would cost one extra row write per check.
-- A resolver outage counts as a failed check. Two outages in a row withdraw verification (`MAX_VERIFY_FAILURES = 2`). Known issue: a DoH error should be retried, not counted against the customer. Fix with the next jobs change.
+- A resolver outage (our DoH unreachable, non-2xx or garbage) is **deferred**, not counted against the customer: the site is retried about 6 hours later and its failure count is untouched. A DNS answer such as SERVFAIL from the domain's own nameservers still counts. (Fixed 2026-10-03.)
 
 ## Options, in order of preference
 

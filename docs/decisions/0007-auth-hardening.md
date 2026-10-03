@@ -32,10 +32,10 @@ Regression tests: `apps/api/test/auth.test.ts` and `account.test.ts` ("MFA-pendi
 ## Our own backup codes
 
 - 10 codes per set, 10 Crockford base32 symbols each (50 bits). Look-alikes (I, L, O) and case are forgiven on entry.
-- Stored as `SHA-256("backup:v1:" + userId + ":" + code)` in `backup_codes` (primary key user + hash). Never stored or logged in clear. Making a new set deletes the old set in the same batch.
+- Stored as `HMAC-SHA-256(BETTER_AUTH_SECRET, "backup:v2:" + userId + ":" + code)` in `backup_codes` (primary key user + hash). Never stored or logged in clear. Making a new set deletes the old set in the same batch.
 - Issued when the first strong factor is added (TOTP or passkey) and after recovery. Making a set needs a second factor in the last 15 minutes.
 - Better Auth's own codes are switched off (`customBackupCodesGenerate: () => []`) and its endpoints blocked.
-- Trade-off: 50 bits hashed with unsalted-by-secret SHA-256 can be brute-forced offline in about a day on a GPU **if the database leaks**. The attacker would still need the user's email or OAuth account. A server-side pepper (HMAC with a Worker secret) would remove this; not done because the brief specified SHA-256.
+- The HMAC key is the server secret (a pepper, held only in Wrangler secrets), so a leaked database alone cannot be brute-forced. Rotating `BETTER_AUTH_SECRET` invalidates all backup codes (as it already invalidates TOTP secrets); users would make new codes.
 
 ## Recovery
 
