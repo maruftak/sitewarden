@@ -55,6 +55,9 @@ importers:
       '@soc/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@soc/detections':
+        specifier: workspace:*
+        version: link:../../packages/detections
       '@soc/net':
         specifier: workspace:*
         version: link:../../packages/net
@@ -165,6 +168,9 @@ importers:
       '@soc/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      drizzle-orm:
+        specifier: 0.45.3
+        version: 0.45.3(@cloudflare/workers-types@5.20260930.2)(kysely@0.29.6)
       hono:
         specifier: 4.13.12
         version: 4.13.12

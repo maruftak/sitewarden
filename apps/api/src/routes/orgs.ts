@@ -8,6 +8,8 @@ import { validate } from "../lib/validate.ts";
 import { csrf } from "../middleware/security.ts";
 import { requireMfa, requireOrg, requireRole, requireSession } from "../middleware/session.ts";
 import { checkLimits } from "../rate-limiter.ts";
+import { attackerRoutes } from "./attackers.ts";
+import { orgIncidentRoutes } from "./incidents.ts";
 import { siteRoutes } from "./sites.ts";
 
 const createOrgSchema = z.object({ name: z.string().trim().min(1).max(80) }).strict();
@@ -51,4 +53,6 @@ export const orgRoutes = new Hono<AppEnv>()
       })),
     });
   })
-  .route("/:orgId/sites", siteRoutes);
+  .route("/:orgId/sites", siteRoutes)
+  .route("/:orgId/incidents", orgIncidentRoutes)
+  .route("/:orgId/attackers", attackerRoutes);

@@ -88,7 +88,8 @@ export const sites = sqliteTable(
 export const securityEvents = sqliteTable(
   "security_events",
   {
-    id: id(),
+    /** UUIDv7; unique, but not the primary key (see below). */
+    id: text("id").notNull(),
     orgId: orgId(),
     siteId: siteId(),
     ts: ts("ts"),
@@ -115,7 +116,13 @@ export const securityEvents = sqliteTable(
     /** Max 4 KB, enforced at ingest (INGEST_LIMITS.rawEventMaxBytes). */
     raw: text("raw"),
   },
-  (t) => [index("security_events_scope_ts").on(t.orgId, t.siteId, t.ts)],
+  /**
+   * WITHOUT ROWID, keyed (org, site, ts, id): the table is its own index, so
+   * an insert and a retention delete each cost one written row instead of
+   * three (D1 counts index rows; ADR 0010). Migration 0004 adds WITHOUT ROWID,
+   * which Drizzle can't express.
+   */
+  (t) => [primaryKey({ columns: [t.orgId, t.siteId, t.ts, t.id] })],
 );
 
 export const incidents = sqliteTable(
@@ -141,6 +148,10 @@ export const incidents = sqliteTable(
     actions: json<string[]>("actions")
       .notNull()
       .default(sql`'[]'`),
+    /** Detector state (rule counts, facts, network) so an open incident survives a restart. */
+    snapshot: json<Record<string, unknown>>("snapshot")
+      .notNull()
+      .default(sql`'{}'`),
   },
   (t) => [index("incidents_scope_last_seen").on(t.orgId, t.siteId, t.lastSeen)],
 );

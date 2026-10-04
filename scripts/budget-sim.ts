@@ -24,8 +24,10 @@ export interface Scenario {
   dynamicRequestsPerPageview: number;
   /** Security-relevant events per edge/SDK site per day, before per-site quota. */
   securityEventsPerServerSite: number;
-  /** D1 rows written per security_events insert (row + text PK autoindex + scope index). */
+  /** D1 rows written per security_events insert (1: WITHOUT ROWID, keyed (org, site, ts, id); ADR 0010). */
   d1WritesPerEvent: number;
+  /** Retention deletes count as writes too (D1 pricing). Steady state: one delete per stored row. */
+  retentionDeletes: boolean;
   incidentsPerServerSitePerDay: number;
   /** DO flushes that touch one incident while it is active. */
   incidentUpdatesPerIncident: number;
@@ -103,14 +105,26 @@ export function simulate(s: Scenario): Metric[] {
     s.incidentUpdatesPerIncident *
     s.d1WritesPerIncidentUpdate;
   const rollupWrites = sites * 24 * 2;
+  // Each stored event and incident is deleted again after retention; incidents cost 3 (row, PK index, scope index).
+  const retentionWrites = s.retentionDeletes
+    ? storedEvents * s.d1WritesPerEvent + serverSites * s.incidentsPerServerSitePerDay * 3
+    : 0;
   const d1Writes =
-    storedEvents * s.d1WritesPerEvent + incidentWrites + rollupWrites + s.d1WritesOther;
+    storedEvents * s.d1WritesPerEvent +
+    incidentWrites +
+    rollupWrites +
+    retentionWrites +
+    s.d1WritesOther;
 
   const aePoints =
     beacons + edgeRequests * m.edgeAggregationRatio + sdkRequests + sites * s.uptimePointsPerSite;
 
-  // Each beacon and each batch consults the site's Durable Object (rate limit + detection).
-  const doRequests = beacons + edgeSends + sdkSends + securitySends;
+  // Each signed batch goes to the site's monitor once (beacons never do), plus
+  // the monitor's flush alarms (at most one a minute while busy) and its
+  // reports to the global budget guard (at most every 10 minutes).
+  const monitorAlarms = serverSites * Math.min(MINUTES_PER_DAY, s.securityEventsPerServerSite);
+  const guardReports = serverSites * (MINUTES_PER_DAY / 10);
+  const doRequests = edgeSends + sdkSends + securitySends + monitorAlarms + guardReports;
 
   const metric = (name: string, projected: number, limit: number): Metric => ({
     name,
@@ -138,7 +152,8 @@ export const DEFAULT_SCENARIO: Scenario = {
   share: { snippetOnly: 0.6, edge: 0.3, sdk: 0.1 },
   dynamicRequestsPerPageview: 3,
   securityEventsPerServerSite: 200,
-  d1WritesPerEvent: 3,
+  d1WritesPerEvent: 1,
+  retentionDeletes: true,
   incidentsPerServerSitePerDay: 10,
   incidentUpdatesPerIncident: 10,
   d1WritesPerIncidentUpdate: 3,
@@ -159,6 +174,7 @@ export const DEFAULT_SCENARIO: Scenario = {
 export const NAIVE_SCENARIO: Scenario = {
   ...DEFAULT_SCENARIO,
   name: "100 sites, no mitigations (spec as written)",
+  d1WritesPerEvent: 3,
   uptimePointsPerSite: 288,
   mitigations: {
     snippetFromPages: false,

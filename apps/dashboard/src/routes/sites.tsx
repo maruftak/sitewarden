@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, type Site } from "../lib/api.ts";
 import { formatTime } from "../lib/format.ts";
 import { useMode } from "../lib/prefs.ts";
+import { useOrgIncidents, type Incident } from "../lib/security.ts";
 import { useSession } from "../lib/session.ts";
 import { Banner } from "../ui/Banner.tsx";
 import { ApiErrorView, Loading } from "../ui/Guards.tsx";
@@ -27,7 +28,17 @@ export function AddSiteLink({ orgId, children }: { orgId: string; children: stri
   );
 }
 
-function SiteCard({ orgId, site, expert }: { orgId: string; site: Site; expert: boolean }) {
+function SiteCard({
+  orgId,
+  site,
+  expert,
+  incidents,
+}: {
+  orgId: string;
+  site: Site;
+  expert: boolean;
+  incidents: Incident[];
+}) {
   const added = formatTime(site.createdAt);
   return (
     <Link
@@ -44,9 +55,11 @@ function SiteCard({ orgId, site, expert }: { orgId: string; site: Site; expert: 
         </span>
       </div>
       <p className="text-sm text-ink-soft">
-        {site.verifiedAt
-          ? "Waiting for its first visitors. Connection options arrive next."
-          : "Confirm you own it to start monitoring."}
+        {!site.verifiedAt
+          ? "Confirm you own it to start monitoring."
+          : incidents.length
+            ? `${incidents.length} open ${incidents.length === 1 ? "incident" : "incidents"}`
+            : "No open incidents"}
       </p>
       {expert ? (
         <dl className="mt-auto grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-rule pt-3 font-mono text-xs text-ink-faint">
@@ -67,6 +80,8 @@ export function SitesPage() {
   const session = useSession();
   const [mode] = useMode();
   const sites = useSites(orgId);
+  const incidents = useOrgIncidents(orgId);
+  const open = incidents.data ?? [];
   const membership = session.data?.memberships.find((m) => m.orgId === orgId);
   const canManage = membership?.role === "owner" || membership?.role === "admin";
 
@@ -79,9 +94,20 @@ export function SitesPage() {
     <div className="animate-rise flex flex-col gap-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <PageTitle eyebrow={membership?.orgName ?? "Your sites"} title="Your websites" />
-        {canManage && list.length > 0 ? (
-          <AddSiteLink orgId={orgId}>Add a website</AddSiteLink>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-3">
+          {list.length > 0 ? (
+            <Link
+              to="/o/$orgId/incidents"
+              params={{ orgId }}
+              className="inline-flex min-h-11 items-center rounded-lg px-4 font-medium ring-1 ring-rule-strong hover:ring-ink-faint"
+            >
+              Incidents{open.length ? ` (${open.length})` : ""}
+            </Link>
+          ) : null}
+          {canManage && list.length > 0 ? (
+            <AddSiteLink orgId={orgId}>Add a website</AddSiteLink>
+          ) : null}
+        </div>
       </div>
 
       {list.length === 0 ? (
@@ -105,7 +131,12 @@ export function SitesPage() {
           <ul className="grid gap-3 sm:grid-cols-2">
             {list.map((s) => (
               <li key={s.id}>
-                <SiteCard orgId={orgId} site={s} expert={mode === "expert"} />
+                <SiteCard
+                  orgId={orgId}
+                  site={s}
+                  expert={mode === "expert"}
+                  incidents={open.filter((i) => i.siteId === s.id)}
+                />
               </li>
             ))}
           </ul>

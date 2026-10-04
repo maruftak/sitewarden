@@ -84,6 +84,8 @@ export interface Site {
   verifyMethod: "dns" | "meta" | "file" | null;
   timezone: string;
   createdAt: number;
+  /** Today's stored-event quota was reached; extra events are sampled. */
+  sampling?: boolean;
   verification: { dnsTxt: string; metaTag: string; filePath: string; fileContent: string };
 }
 

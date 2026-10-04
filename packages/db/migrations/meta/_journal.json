@@ -29,6 +29,13 @@
       "when": 1791107704088,
       "tag": "0003_dev_traffic_mirror",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1791110843570,
+      "tag": "0004_security_events_without_rowid",
+      "breakpoints": true
     }
   ]
 }

@@ -4,47 +4,13 @@
  * numbers. The customer's site is simulated with Playwright routing; the
  * snippet, its SRI hash, the ingest Worker and the API are all real.
  */
-import { expect, test, type Page, type Route } from "@playwright/test";
-import * as OTPAuth from "otpauth";
-import {
-  expectAccessible,
-  magicLink,
-  MOCK,
-  readBackupCodes,
-  skipPasskeyPrompt,
-  useOwnIp,
-} from "../helpers.ts";
+import { expect, test, type Route } from "@playwright/test";
+import { expectAccessible, ownerWithVerifiedSite, useOwnIp } from "../helpers.ts";
 
 /** Forward an intercepted request to the real local server, adding headers Pages would add. */
 async function forward(route: Route, extra: Record<string, string> = {}) {
   const res = await route.fetch();
   await route.fulfill({ response: res, headers: { ...res.headers(), ...extra } });
-}
-
-async function ownerWithVerifiedSite(page: Page, project: string) {
-  const email = `first-${project}-${Date.now()}@example.com`;
-  const domain = `shop-${project}-${Date.now()}.example.com`;
-  await magicLink(page, email);
-  await skipPasskeyPrompt(page);
-  await page.getByLabel("Organisation name").fill("First Event Ltd");
-  await page.getByRole("button", { name: "Create workspace" }).click();
-  await page.getByRole("button", { name: "Set up an authenticator app" }).click();
-  const secret = (await page.locator("code").first().textContent())?.trim() ?? "";
-  const totp = new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secret) });
-  await page.getByLabel("Enter the 6-digit code it shows").fill(totp.generate());
-  await page.getByRole("button", { name: "Turn on two-factor" }).click();
-  await readBackupCodes(page);
-  await page.getByRole("button", { name: "I've saved them, continue" }).click();
-  await page.getByRole("link", { name: "Add a website" }).first().click();
-  await page.getByLabel("Website address").fill(domain);
-  await page.getByRole("button", { name: "Add website" }).click();
-  await page.getByLabel("I've saved the secret key somewhere safe").check();
-  await page.getByRole("button", { name: "Continue" }).click();
-  const txt = (await page.locator("code").first().textContent())?.trim() ?? "";
-  await page.request.post(`${MOCK}/zones`, { data: { name: domain, records: { TXT: [txt] } } });
-  await page.getByRole("button", { name: "Check now" }).click();
-  await expect(page.getByRole("heading", { name: "Waiting for the first visit" })).toBeVisible();
-  return domain;
 }
 
 test("snippet from the Connect page brings the first visit into the dashboard", async ({
@@ -53,7 +19,7 @@ test("snippet from the Connect page brings the first visit into the dashboard", 
   browserName,
 }, info) => {
   await useOwnIp(page, 4, info.project.name);
-  const domain = await ownerWithVerifiedSite(page, info.project.name);
+  const { domain } = await ownerWithVerifiedSite(page, info.project.name);
 
   await page.getByRole("link", { name: "Connect your website" }).click();
   await page.getByText("Something else, or not sure").click();

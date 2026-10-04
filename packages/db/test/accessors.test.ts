@@ -197,3 +197,112 @@ test("ingest.siteByPublicKey resolves the key's own site only", async () => {
   expect((await db().ingest.siteByPublicKey(pk))?.verified).toBe(true);
   expect(await db().ingest.siteByPublicKey(`pk_live_${"0".repeat(24)}`)).toBeNull();
 });
+
+test("security_events is a WITHOUT ROWID table keyed by org, site, time and id", async () => {
+  const row = await env.DB.prepare(
+    "SELECT sql FROM sqlite_master WHERE name = 'security_events'",
+  ).first<{ sql: string }>();
+  expect(row?.sql).toMatch(/PRIMARY KEY\(`org_id`, `site_id`, `ts`, `id`\)\s*\) WITHOUT ROWID/);
+  const indexes = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'security_events'",
+  ).all();
+  expect(indexes.results).toEqual([]);
+});
+
+test("many rows insert in chunks under the bind-parameter limit, all in scope", async () => {
+  const orgId = await db().organizations.create("Bulk", newId());
+  const siteId = newId();
+  await env.DB.prepare(
+    "INSERT INTO sites (id, org_id, domain_ascii, domain_display, public_key, secret_key_hash, verify_token) VALUES (?, ?, 'bulk.example', 'bulk.example', ?, 'h', 't')",
+  )
+    .bind(siteId, orgId, `pk_live_${siteId.replace(/-/g, "").slice(-24)}`)
+    .run();
+  const scope = await db().forOrg(orgId).forSite(siteId);
+  const rows = Array.from({ length: 50 }, (_, i) => ({
+    id: newId(),
+    ts: 1_000 + i,
+    source: "edge" as const,
+    type: "request",
+    severity: "high" as const,
+    ip: "203.0.113.7",
+    path: `/p${i}`,
+    ruleIds: ["WEB-001"],
+  }));
+  const { schema } = await import("../src/index.ts");
+  await scope.insert(schema.securityEvents, rows);
+  expect(await scope.count(schema.securityEvents)).toBe(50);
+  await scope.insert(schema.securityEvents, []);
+  expect(await scope.count(schema.securityEvents)).toBe(50);
+});
+
+test("ipReputation.record counts sightings, merges categories and restarts after a week", async () => {
+  const r = db().ipReputation;
+  const ip = "198.51.100.250";
+  const t = 1_800_000_000_000;
+  expect(await r.record(ip, ["brute_force"], t)).toMatchObject({ score: 25, seenOnSitesCount: 1 });
+  await r.record(ip, ["sqli"], t + 1000);
+  const third = await r.record(ip, ["sqli"], t + 2000);
+  expect(third).toMatchObject({
+    score: 75,
+    seenOnSitesCount: 3,
+    categories: ["brute_force", "sqli"],
+  });
+  expect(await r.get(ip)).toMatchObject({ score: 75 });
+  expect(await r.record(ip, ["scan"], t + 8 * 86_400_000)).toMatchObject({
+    score: 25,
+    seenOnSitesCount: 1,
+    categories: ["scan"],
+  });
+});
+
+test("groupCount groups inside the scope only", async () => {
+  const { schema } = await import("../src/index.ts");
+  const { sql } = await import("drizzle-orm");
+  const mk = async () => {
+    const orgId = await db().organizations.create("G", newId());
+    const siteId = newId();
+    await env.DB.prepare(
+      "INSERT INTO sites (id, org_id, domain_ascii, domain_display, public_key, secret_key_hash, verify_token) VALUES (?, ?, ?, ?, ?, 'h', 't')",
+    )
+      .bind(
+        siteId,
+        orgId,
+        `${siteId}.example`,
+        `${siteId}.example`,
+        `pk_live_${siteId.replace(/-/g, "").slice(-24)}`,
+      )
+      .run();
+    return db().forOrg(orgId).forSite(siteId);
+  };
+  const a = await mk();
+  const b = await mk();
+  const ev = (ts: number, type: string) => ({
+    id: newId(),
+    ts,
+    source: "sdk" as const,
+    type,
+    severity: "low" as const,
+    ip: "x",
+  });
+  await a.insert(schema.securityEvents, [
+    ev(1000, "auth.login.failure"),
+    ev(1500, "auth.login.failure"),
+    ev(5000, "auth.login.success"),
+  ]);
+  await b.insert(schema.securityEvents, [ev(1000, "auth.login.failure")]);
+  const bucket = sql<number>`cast(${schema.securityEvents.ts} / 4000 as integer) * 4000`;
+  const rows = await a.groupCount(schema.securityEvents, {
+    t: bucket,
+    type: schema.securityEvents.type,
+  });
+  expect(rows.sort((x, y) => Number(x.t) - Number(y.t))).toEqual([
+    { t: 0, type: "auth.login.failure", n: 2 },
+    { t: 4000, type: "auth.login.success", n: 1 },
+  ]);
+  const summed = await a.groupCount(
+    schema.securityEvents,
+    { type: schema.securityEvents.type },
+    { sum: schema.securityEvents.ts, limit: 5 },
+  );
+  expect(summed.find((r) => r.type === "auth.login.failure")?.n).toBe(2500);
+});

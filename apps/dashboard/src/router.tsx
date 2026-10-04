@@ -9,7 +9,12 @@ import { PasskeyPromptPage } from "./routes/passkey-prompt.tsx";
 import { RecoverNewFactorPage } from "./routes/recover.tsx";
 import { SecuritySetupPage } from "./routes/security.tsx";
 import { NewSitePage } from "./routes/site-new.tsx";
+import { AttackerPage } from "./routes/attacker.tsx";
+import { IncidentDetailPage } from "./routes/incident-detail.tsx";
+import { OrgIncidentsPage, SiteIncidentsPage } from "./routes/incidents.tsx";
 import { SiteBotsPage } from "./routes/site-bots.tsx";
+import { SiteLoginsPage } from "./routes/site-logins.tsx";
+import { SiteProtectionPage } from "./routes/site-protection.tsx";
 import { SiteConnectPage } from "./routes/site-connect.tsx";
 import { SiteLayout } from "./routes/site-layout.tsx";
 import { SiteLivePage } from "./routes/site-live.tsx";
@@ -70,9 +75,13 @@ const routes = [
     (
       [
         ["/", SiteOverviewPage],
+        ["incidents", SiteIncidentsPage],
+        ["incidents/$incidentId", IncidentDetailPage],
         ["live", SiteLivePage],
         ["visitors", SiteVisitorsPage],
         ["bots", SiteBotsPage],
+        ["logins", SiteLoginsPage],
+        ["protection", SiteProtectionPage],
         ["connect", SiteConnectPage],
         ["settings", SiteSettingsPage],
       ] as const
@@ -82,6 +91,16 @@ const routes = [
     getParentRoute: () => root,
     path: "/o/$orgId/audit",
     component: guarded(AuditPage),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "/o/$orgId/incidents",
+    component: guarded(OrgIncidentsPage),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "/o/$orgId/attackers/$ip",
+    component: guarded(AttackerPage),
   }),
 ];
 

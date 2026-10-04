@@ -123,9 +123,25 @@ describe("POST /v1/collect", () => {
 
   test("per-IP rate limit answers 429 with Retry-After", async () => {
     const site = await makeSite();
+    // The in-isolate limiter: the Rate Limiting binding counts in fixed
+    // windows, so a burst straddling a boundary would make this flaky.
+    const e = testEnv({ LIMIT_IP: undefined, LIMIT_KEY: undefined });
     let last: Response | null = null;
-    for (let i = 0; i < 31; i++)
-      last = await beacon(site, {}, { "cf-connecting-ip": "192.0.2.50" });
+    for (let i = 0; i < 31; i++) {
+      last = await send(
+        "/v1/collect",
+        {
+          method: "POST",
+          headers: {
+            origin: `https://${site.domain}`,
+            "cf-connecting-ip": "192.0.2.50",
+            "user-agent": CHROME,
+          },
+          body: JSON.stringify({ k: site.publicKey, p: "/" }),
+        },
+        e,
+      );
+    }
     expect(last?.status).toBe(429);
     expect(last?.headers.get("retry-after")).toBe("10");
     expect(points).toHaveLength(30);

@@ -11,6 +11,10 @@ import { hashSecretKey, newPublicKey, newSecretKey, newVerifyToken } from "../li
 import { validate } from "../lib/validate.ts";
 import { requireRole } from "../middleware/session.ts";
 import { checkLimits } from "../rate-limiter.ts";
+import { siteIncidentRoutes } from "./incidents.ts";
+import { listRoutes } from "./lists.ts";
+import { loginRoutes } from "./logins.ts";
+import { ruleRoutes } from "./rules.ts";
 import { trafficRoutes } from "./traffic.ts";
 
 const MAX_SITES_PER_ORG = 50;
@@ -32,6 +36,8 @@ export function siteDto(site: Site) {
     timezone: site.timezone,
     methods: site.methods,
     createdAt: site.createdAt,
+    /** Today's stored-event quota was reached; extra events are sampled (SPEC §4). */
+    sampling: site.settings.samplingDay === new Date().toISOString().slice(0, 10),
     verification: {
       dnsTxt: expectedTxt(site.verifyToken),
       metaTag: expectedMeta(site.verifyToken),
@@ -140,4 +146,8 @@ export const siteRoutes = new Hono<AppEnv>()
     await audit(c, "site.delete", siteId);
     return c.body(null, 204);
   })
-  .route("/:siteId/traffic", trafficRoutes);
+  .route("/:siteId/traffic", trafficRoutes)
+  .route("/:siteId/incidents", siteIncidentRoutes)
+  .route("/:siteId/logins", loginRoutes)
+  .route("/:siteId/lists", listRoutes)
+  .route("/:siteId/rules", ruleRoutes);
