@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import type { Database, OrgScope } from "@soc/db";
+import type { Database, OrgScope, Site } from "@soc/db";
 import type { Role } from "@soc/shared";
 import type { Auth, AuthSession } from "./auth.ts";
 import type { Config, Env } from "./env.ts";
@@ -18,6 +18,7 @@ export interface AppEnv {
     auth: Auth;
     session: AuthSession;
     org: OrgContext;
+    site: Site;
     strongFactor: boolean;
   };
 }

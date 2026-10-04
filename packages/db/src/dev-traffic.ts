@@ -128,7 +128,7 @@ export function createDevTraffic(db: DrizzleD1Database): DevTraffic {
         .from(t)
         .where(and(...conds))
         .groupBy(col)
-        .orderBy(desc(n))
+        .orderBy(desc(n), col)
         .limit(limit);
       return rows.map((r) => ({ key: r.key, n: num(r.n) }));
     },

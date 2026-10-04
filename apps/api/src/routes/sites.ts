@@ -11,6 +11,7 @@ import { hashSecretKey, newPublicKey, newSecretKey, newVerifyToken } from "../li
 import { validate } from "../lib/validate.ts";
 import { requireRole } from "../middleware/session.ts";
 import { checkLimits } from "../rate-limiter.ts";
+import { trafficRoutes } from "./traffic.ts";
 
 const MAX_SITES_PER_ORG = 50;
 const HOUR_MS = 3_600_000;
@@ -138,4 +139,5 @@ export const siteRoutes = new Hono<AppEnv>()
     await c.var.org.scope.delete(schema.sites, eq(schema.sites.id, siteId));
     await audit(c, "site.delete", siteId);
     return c.body(null, 204);
-  });
+  })
+  .route("/:siteId/traffic", trafficRoutes);

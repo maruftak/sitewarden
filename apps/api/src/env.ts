@@ -18,6 +18,12 @@ export interface Env {
   GOOGLE_CLIENT_SECRET?: string;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
+  /** Analytics Engine SQL API (read-only token). */
+  CF_ACCOUNT_ID?: string;
+  CF_API_TOKEN?: string;
+  TRAFFIC_DATASET?: string;
+  /** "dev" reads the local D1 mirror (ADR 0009); refused when deployed. */
+  TRAFFIC_STORE?: string;
 }
 
 const optional = z.string().min(1).optional();
@@ -38,6 +44,13 @@ const configSchema = z
     GOOGLE_CLIENT_SECRET: optional,
     GITHUB_CLIENT_ID: optional,
     GITHUB_CLIENT_SECRET: optional,
+    CF_ACCOUNT_ID: optional,
+    CF_API_TOKEN: optional,
+    TRAFFIC_DATASET: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{0,62}$/)
+      .default("soc_traffic"),
+    TRAFFIC_STORE: z.enum(["ae", "dev"]).optional(),
   })
   .superRefine((c, ctx) => {
     const deployed = c.ENVIRONMENT === "staging" || c.ENVIRONMENT === "production";
@@ -53,10 +66,17 @@ const configSchema = z
         fail("TURNSTILE_VERIFY_URL override is not allowed when deployed");
       if (c.DOH_URL) fail("DOH_URL override is not allowed when deployed");
       if (!c.APP_ORIGIN.startsWith("https://")) fail("APP_ORIGIN must be https when deployed");
+      if (c.TRAFFIC_STORE === "dev") fail("TRAFFIC_STORE=dev is not allowed when deployed");
     }
   });
 
 export type Config = z.infer<typeof configSchema>;
+
+/** Local runs read the D1 mirror unless told otherwise; deployed runs read Analytics Engine. */
+export function trafficStoreKind(c: Config): "ae" | "dev" {
+  if (c.TRAFFIC_STORE) return c.TRAFFIC_STORE;
+  return c.ENVIRONMENT === "development" || c.ENVIRONMENT === "test" ? "dev" : "ae";
+}
 
 const cache = new WeakMap<object, Config>();
 
