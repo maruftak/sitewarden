@@ -16,28 +16,31 @@ export const SEARCH_ENGINES = [
   "petalbot",
 ] as const;
 
-export const AI_CRAWLERS = [
-  "gptbot",
-  "chatgpt-user",
-  "oai-searchbot",
-  "claudebot",
-  "claude-user",
-  "claude-searchbot",
+/** AI crawler user agents, as written in robots.txt (case-insensitive there). */
+export const AI_CRAWLER_AGENTS = [
+  "GPTBot",
+  "ChatGPT-User",
+  "OAI-SearchBot",
+  "ClaudeBot",
+  "Claude-User",
+  "Claude-SearchBot",
   "anthropic-ai",
-  "ccbot",
-  "perplexitybot",
-  "perplexity-user",
-  "bytespider",
-  "amazonbot",
-  "meta-externalagent",
-  "meta-externalfetcher",
-  "google-extended",
-  "applebot-extended",
+  "CCBot",
+  "PerplexityBot",
+  "Perplexity-User",
+  "Bytespider",
+  "Amazonbot",
+  "Meta-ExternalAgent",
+  "Meta-ExternalFetcher",
+  "Google-Extended",
+  "Applebot-Extended",
   "cohere-ai",
-  "diffbot",
-  "youbot",
-  "timpibot",
+  "Diffbot",
+  "YouBot",
+  "Timpibot",
 ] as const;
+
+export const AI_CRAWLERS: readonly string[] = AI_CRAWLER_AGENTS.map((a) => a.toLowerCase());
 
 export const SEO_TOOLS = [
   "ahrefsbot",

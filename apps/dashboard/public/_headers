@@ -13,3 +13,14 @@
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# The browser snippet is embedded on customers' sites with SRI, so it needs
+# CORS and a cross-origin resource policy. Versioned path: safe to cache forever.
+/s/*
+  ! Cross-Origin-Resource-Policy
+  ! Content-Security-Policy
+  ! X-Frame-Options
+  Cross-Origin-Resource-Policy: cross-origin
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=31536000, immutable
+  Content-Type: text/javascript; charset=utf-8

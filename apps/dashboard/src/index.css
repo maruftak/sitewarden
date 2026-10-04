@@ -30,6 +30,9 @@
   --alert: oklch(53% 0.18 27);
   --alert-wash: oklch(95% 0.035 27);
   --focus: oklch(56% 0.15 250);
+  /* Chart series (validated light/dark with the dataviz palette checker). */
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
 
   --shadow-raised:
     0 1px 0 oklch(100% 0 0 / 0.7) inset, 0 1px 2px oklch(30% 0.02 85 / 0.08),
@@ -53,6 +56,8 @@
     --alert: oklch(72% 0.15 27);
     --alert-wash: oklch(31% 0.06 27);
     --focus: oklch(74% 0.13 250);
+    --series-1: #3987e5;
+    --series-2: #d95926;
     --shadow-raised: 0 1px 0 oklch(100% 0 0 / 0.04) inset, 0 12px 28px -14px oklch(0% 0 0 / 0.6);
   }
 }
@@ -73,6 +78,8 @@
   --alert: oklch(72% 0.15 27);
   --alert-wash: oklch(31% 0.06 27);
   --focus: oklch(74% 0.13 250);
+  --series-1: #3987e5;
+  --series-2: #d95926;
   --shadow-raised: 0 1px 0 oklch(100% 0 0 / 0.04) inset, 0 12px 28px -14px oklch(0% 0 0 / 0.6);
 }
 
@@ -95,6 +102,8 @@
   --color-alert: var(--alert);
   --color-alert-wash: var(--alert-wash);
   --color-focus: var(--focus);
+  --color-series-1: var(--series-1);
+  --color-series-2: var(--series-2);
 
   --shadow-raised: var(--shadow-raised);
 

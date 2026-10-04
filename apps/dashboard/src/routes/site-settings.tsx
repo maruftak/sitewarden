@@ -10,9 +10,8 @@ import { Button } from "../ui/Button.tsx";
 import { CopyField } from "../ui/CopyField.tsx";
 import { Field } from "../ui/Field.tsx";
 import { ApiErrorView, Loading } from "../ui/Guards.tsx";
-import { PageTitle, Panel } from "../ui/Panel.tsx";
+import { Panel } from "../ui/Panel.tsx";
 import { Term } from "../ui/Term.tsx";
-import { VerifyPanel } from "./verify-panel.tsx";
 
 const METHOD_LABEL = { dns: "DNS record", meta: "meta tag", file: "file" } as const;
 
@@ -98,8 +97,8 @@ function DeleteSite({ orgId, site }: { orgId: string; site: Site }) {
   );
 }
 
-export function SiteDetailPage() {
-  const { orgId, siteId } = useParams({ from: "/o/$orgId/sites/$siteId" });
+export function SiteSettingsPage() {
+  const { orgId, siteId } = useParams({ from: "/o/$orgId/sites/$siteId/settings" });
   const session = useSession();
   const [mode] = useMode();
   const site = useQuery({
@@ -115,16 +114,7 @@ export function SiteDetailPage() {
   const verified = s.verifiedAt ? formatTime(s.verifiedAt, s.timezone) : null;
 
   return (
-    <div className="animate-rise flex flex-col gap-8">
-      <Link
-        to="/o/$orgId"
-        params={{ orgId }}
-        className="self-start text-sm text-ink-soft hover:text-ink"
-      >
-        ← All websites
-      </Link>
-      <PageTitle eyebrow="Website" title={s.domain} />
-
+    <div className="flex flex-col gap-6">
       {verified ? (
         <Banner tone="ok" title="Ownership confirmed">
           Verified by {METHOD_LABEL[s.verifyMethod ?? "dns"]}{" "}
@@ -135,39 +125,25 @@ export function SiteDetailPage() {
         </Banner>
       ) : (
         <Banner tone="attention" title="Ownership not confirmed yet">
-          We won't check this website until you prove it's yours.
+          <Link to="/o/$orgId/sites/$siteId" params={{ orgId, siteId }} className="underline">
+            Confirm it on the Overview
+          </Link>
+          .
         </Banner>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
-        {!s.verifiedAt && canManage ? (
-          <Panel>
-            <h2 className="mb-4 text-lg font-semibold">Confirm ownership</h2>
-            <VerifyPanel orgId={orgId} site={s} onVerified={() => site.refetch()} />
-          </Panel>
-        ) : (
-          <Panel className="flex flex-col gap-3">
-            <h2 className="text-lg font-semibold">Next: connect your website</h2>
-            <p className="text-ink-soft">
-              Connection options (a one-line snippet, a WordPress plugin, a Cloudflare connector and
-              server SDKs) arrive in the next release. Your keys below are ready for them.
-            </p>
-          </Panel>
-        )}
-
-        <Panel className="flex flex-col gap-5">
-          <h2 className="text-lg font-semibold">Keys</h2>
-          <CopyField label="Public key" value={s.publicKey} />
-          <p className="-mt-2 text-sm text-ink-soft">
-            Safe to put in your website's pages. The{" "}
-            <Term explain="Used by server connections to sign data. Only a fingerprint is stored, so if you lose it, replace it.">
-              secret key
-            </Term>{" "}
-            was shown once when you added the site.
-          </p>
-          {canManage ? <RotateSecret orgId={orgId} siteId={s.id} /> : null}
-        </Panel>
-      </div>
+      <Panel className="flex flex-col gap-5">
+        <h2 className="text-lg font-semibold">Keys</h2>
+        <CopyField label="Public key" value={s.publicKey} />
+        <p className="-mt-2 text-sm text-ink-soft">
+          Safe to put in your website's pages. The{" "}
+          <Term explain="Used by server connections to sign data. Only a fingerprint is stored, so if you lose it, replace it.">
+            secret key
+          </Term>{" "}
+          was shown once when you added the site.
+        </p>
+        {canManage ? <RotateSecret orgId={orgId} siteId={s.id} /> : null}
+      </Panel>
 
       {mode === "expert" ? (
         <Panel>

@@ -98,6 +98,9 @@ importers:
       '@fontsource/ibm-plex-sans':
         specifier: 5.3.0
         version: 5.3.0
+      '@soc/detections':
+        specifier: workspace:*
+        version: link:../../packages/detections
       '@soc/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -135,6 +138,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: 6.1.1
         version: 6.1.1(vite@8.3.1(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       happy-dom:
         specifier: 20.14.5
         version: 20.14.5

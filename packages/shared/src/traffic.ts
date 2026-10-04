@@ -74,6 +74,8 @@ export const TRAFFIC_DIMENSIONS = [
   "bot",
   "botName",
   "source",
+  "statusClass",
+  "method",
 ] as const satisfies readonly BlobField[];
 export type TrafficDimension = (typeof TRAFFIC_DIMENSIONS)[number];
 export type TrafficAudience = "all" | "humans" | "bots";
