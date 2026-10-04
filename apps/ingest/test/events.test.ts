@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { resetMemoryLimits } from "../src/lib/limits.ts";
-import { makeSite, points, send, signedEvents } from "./harness.ts";
+import { makeSite, points, send, signedEvents, testEnv } from "./harness.ts";
 
 beforeEach(() => {
   points.length = 0;
@@ -141,12 +141,20 @@ describe("POST /v1/events", () => {
     expect((await signedEvents(site, big)).res.status).toBe(413);
   });
 
-  test("per-key limit", async () => {
+  test("per-key limit answers 429 before any work", async () => {
     const site = await makeSite();
-    let status = 0;
-    for (let i = 0; i < 601 && status !== 429; i++) {
-      status = (await signedEvents(site, { events: [request({ ts: Date.now() + i })] })).res.status;
-    }
-    expect(status).toBe(429);
+    const deny = {
+      limit: async ({ key }: { key: string }) => ({ success: !key.startsWith("key:") }),
+    };
+    const { res } = await signedEvents(
+      site,
+      { events: [request()] },
+      {
+        env: testEnv({ LIMIT_KEY: deny as unknown as RateLimit }),
+      },
+    );
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(points).toHaveLength(0);
   });
 });

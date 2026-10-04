@@ -92,22 +92,26 @@ export function beacon(
 export async function signedEvents(
   site: TestSite,
   payload: unknown,
-  opts: { timestamp?: number; secret?: string; signature?: string; key?: string } = {},
+  opts: { timestamp?: number; secret?: string; signature?: string; key?: string; env?: Env } = {},
 ): Promise<{ res: Response; signature: string; body: string; timestamp: string }> {
   const body = typeof payload === "string" ? payload : JSON.stringify(payload);
   const timestamp = String(opts.timestamp ?? Date.now());
   const signature =
     opts.signature ??
     (await signBody(await signingKeyFromSecret(opts.secret ?? site.secretKey), timestamp, body));
-  const res = await send("/v1/events", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-site-key": opts.key ?? site.publicKey,
-      "x-timestamp": timestamp,
-      "x-signature": signature,
+  const res = await send(
+    "/v1/events",
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-site-key": opts.key ?? site.publicKey,
+        "x-timestamp": timestamp,
+        "x-signature": signature,
+      },
+      body,
     },
-    body,
-  });
+    opts.env,
+  );
   return { res, signature, body, timestamp };
 }
