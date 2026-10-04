@@ -56,6 +56,15 @@ export interface AccountEvent {
   ip: string | null;
 }
 
+/** What the ingest Worker needs to authenticate a key. Never leaves the server. */
+export interface IngestSite {
+  orgId: string;
+  siteId: string;
+  domainAscii: string;
+  secretKeyHash: string;
+  verified: boolean;
+}
+
 export interface ReverifyCandidate {
   orgId: string;
   siteId: string;
@@ -95,6 +104,10 @@ export interface Database {
      * Returns how many orgs were written to.
      */
     auditAccountEvent(userId: string, event: AccountEvent): Promise<number>;
+  };
+  /** Key lookup for the ingest Worker. The key itself selects the tenant. */
+  ingest: {
+    siteByPublicKey(publicKey: string): Promise<IngestSite | null>;
   };
   /** Cross-tenant reads for the jobs Worker only. Returns ids for re-scoping. */
   jobs: {
@@ -245,6 +258,24 @@ export function createDb(env: DbEnv): Database {
         );
         if (first) await db.batch([first, ...rest]);
         return rows.length;
+      },
+    },
+    ingest: {
+      async siteByPublicKey(publicKey) {
+        const [row] = await db
+          .select({
+            orgId: sites.orgId,
+            siteId: sites.id,
+            domainAscii: sites.domainAscii,
+            secretKeyHash: sites.secretKeyHash,
+            verifiedAt: sites.verifiedAt,
+          })
+          .from(sites)
+          .where(eq(sites.publicKey, publicKey))
+          .limit(1);
+        if (!row) return null;
+        const { verifiedAt, ...rest } = row;
+        return { ...rest, verified: verifiedAt !== null };
       },
     },
     jobs: {

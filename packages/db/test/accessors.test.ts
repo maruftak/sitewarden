@@ -176,3 +176,24 @@ test("auditAccountEvent writes one entry per org of the user, in batches", async
 
   expect(await db().users.auditAccountEvent(await user(), { action: "x", ip: null })).toBe(0);
 });
+
+test("ingest.siteByPublicKey resolves the key's own site only", async () => {
+  const orgId = await db().organizations.create("Ingest", newId());
+  const siteId = newId();
+  const pk = `pk_live_${siteId.replace(/-/g, "").slice(-24)}`;
+  await env.DB.prepare(
+    "INSERT INTO sites (id, org_id, domain_ascii, domain_display, public_key, secret_key_hash, verify_token, verified_at) VALUES (?, ?, 'shop.example', 'shop.example', ?, 'h', 't', NULL)",
+  )
+    .bind(siteId, orgId, pk)
+    .run();
+  expect(await db().ingest.siteByPublicKey(pk)).toEqual({
+    orgId,
+    siteId,
+    domainAscii: "shop.example",
+    secretKeyHash: "h",
+    verified: false,
+  });
+  await env.DB.prepare("UPDATE sites SET verified_at = 1 WHERE id = ?").bind(siteId).run();
+  expect((await db().ingest.siteByPublicKey(pk))?.verified).toBe(true);
+  expect(await db().ingest.siteByPublicKey(`pk_live_${"0".repeat(24)}`)).toBeNull();
+});
