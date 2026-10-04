@@ -99,7 +99,8 @@ describe("batching", () => {
     await vi.advanceTimersByTimeAsync(4_000);
     expect(ingest.sent).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1_500);
-    expect(ingest.sent).toHaveLength(1);
+    // Signing uses real WebCrypto work, which fake timers don't drive.
+    await vi.waitFor(() => expect(ingest.sent).toHaveLength(1));
 
     for (let i = 0; i < 50; i++) m.event("admin.action");
     await vi.advanceTimersByTimeAsync(0);
