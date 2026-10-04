@@ -1,0 +1,5 @@
+# Copy to .dev.vars (gitignored). Local development values only.
+# Must equal the API's ENCRYPTION_KEY: both open sealed channel configs.
+ENCRYPTION_KEY=replace-with-32+-random-characters-for-local-dev
+# Optional: Telegram alerts through your own bot.
+# TELEGRAM_BOT_TOKEN=

@@ -1,6 +1,7 @@
 import { Hono, type ErrorHandler } from "hono";
 import { securityHeaders } from "@soc/shared";
 import type { IngestEnv } from "./context.ts";
+import { blocklistRoutes } from "./routes/blocklist.ts";
 import { collectRoutes } from "./routes/collect.ts";
 import { eventRoutes } from "./routes/events.ts";
 
@@ -18,6 +19,7 @@ app.use("*", async (c, next) => {
 app.get("/health", (c) => c.json({ ok: true }));
 app.route("/v1/collect", collectRoutes);
 app.route("/v1/events", eventRoutes);
+app.route("/v1/blocklist", blocklistRoutes);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 

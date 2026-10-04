@@ -6,10 +6,11 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import { and, eq, gt, isNull, or, inArray } from "drizzle-orm";
-import { createDb, schema } from "@soc/db";
+import { createDb, schema, type SiteScope } from "@soc/db";
 import {
   describeIncident,
   INCIDENT_IDLE_MS,
+  RULE_BY_ID,
   matchesAny,
   StatefulDetector,
   type DetectionEvent,
@@ -21,8 +22,12 @@ import {
   type SignatureHit,
 } from "@soc/detections";
 import { idSchema, newId, PER_SITE_SECURITY_EVENT_QUOTA } from "@soc/shared";
+import { alertKind, severityRank, type AlertSeverity } from "@soc/notify";
+import { ingestConfig } from "../config.ts";
 import type { Env } from "../env.ts";
+import { loadChannels, sendAlerts, type AlertCandidate, type Channel } from "./alerts.ts";
 import { isAccountEvent, targetsLoginOrAdmin } from "./events.ts";
+import { summarize } from "./summary.ts";
 
 export interface MonitorItem {
   e: DetectionEvent;
@@ -39,7 +44,14 @@ interface OpenIncident {
   id: string;
   firstSeen: number;
   lastSeen: number;
-  snapshot: IncidentSnapshot & { accountsSeen: string[]; ipsSeen: string[] };
+  snapshot: IncidentSnapshot & {
+    accountsSeen: string[];
+    ipsSeen: string[];
+    /** A verified search engine was involved: never auto-blocked (SPEC §11). */
+    searchEngine?: boolean;
+    notifiedSeverity?: AlertSeverity;
+    escalatedOnce?: boolean;
+  };
   isNew: boolean;
   dirty: boolean;
 }
@@ -53,6 +65,8 @@ const GUARD_EVERY_MS = 10 * 60_000;
 const OVER_QUOTA_KEEP = 0.1;
 const SEVERITY_RANK: Record<Severity, number> = { low: 0, medium: 1, high: 2, critical: 3 };
 const MAX_TRACKED = 500;
+/** Workers AI notes per site per day (free daily allowance, SPEC §11). */
+const AI_DAILY_PER_SITE = 20;
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
@@ -69,6 +83,9 @@ export class SiteMonitor extends DurableObject<Env> {
   private guard = { factor: 1, unreported: 0, at: 0 };
   private tor: { set: ReadonlySet<string>; at: number } = { set: new Set(), at: 0 };
   private savedHour = 0;
+  private site = { domain: "", timezone: "UTC" };
+  private channels: { list: Channel[]; at: number } = { list: [], at: 0 };
+  private ai = { day: "", n: 0 };
 
   /** Called by the ingest Worker once per signed batch (never per beacon). */
   async ingest(p: MonitorPayload): Promise<{ matches: number; stored: number }> {
@@ -98,10 +115,25 @@ export class SiteMonitor extends DurableObject<Env> {
     await this.saveHourly();
     if (this.pending.length || [...this.incidents.values()].some((i) => i.dirty)) {
       await this.ctx.storage.put("pending", this.pending);
-      if (this.pending.length >= FLUSH_AT) await this.flush();
+      // High and critical alerts can't wait for the minute flush (SPEC §15 M4: within 60 s).
+      if (this.pending.length >= FLUSH_AT || this.urgentAlert()) await this.flush();
       else await this.schedule();
     }
     return { matches, stored };
+  }
+
+  private urgentAlert(): boolean {
+    return [...this.incidents.values()].some((inc) => {
+      if (!inc.dirty) return false;
+      const severity = describeIncident(inc.snapshot).severity;
+      const kind = alertKind(
+        inc.isNew,
+        severity,
+        inc.snapshot.notifiedSeverity,
+        Boolean(inc.snapshot.escalatedOnce),
+      );
+      return kind !== null && severityRank(severity) >= severityRank("high");
+    });
   }
 
   override async alarm(): Promise<void> {
@@ -120,6 +152,11 @@ export class SiteMonitor extends DurableObject<Env> {
 
     const db = createDb(this.env);
     const changed = [...this.incidents.values()].filter((i) => i.dirty);
+    const after: {
+      inc: OpenIncident;
+      wasNew: boolean;
+      text: ReturnType<typeof describeIncident>;
+    }[] = [];
     for (const inc of changed) {
       const s = inc.snapshot;
       if (inc.isNew && s.ip && s.attackerKey === s.ip) {
@@ -154,15 +191,148 @@ export class SiteMonitor extends DurableObject<Env> {
         await scope.update(schema.incidents, values, eq(schema.incidents.id, inc.id));
         rows += 2;
       }
+      after.push({ inc, wasNew: inc.isNew, text });
       inc.isNew = false;
       inc.dirty = false;
     }
+    rows += await this.respond(scope, after, now);
     for (const [key, inc] of this.incidents) {
       if (now - inc.lastSeen > INCIDENT_IDLE_MS) this.incidents.delete(key);
     }
     await this.ctx.storage.delete("pending");
     await this.reportWrites(rows, now);
     return { events: events.length, incidents: changed.length };
+  }
+
+  /** Alerts, auto-blocks and AI notes for incidents that just changed. Returns rows written. */
+  private async respond(
+    scope: SiteScope,
+    changed: { inc: OpenIncident; wasNew: boolean; text: ReturnType<typeof describeIncident> }[],
+    now: number,
+  ): Promise<number> {
+    if (!changed.length) return 0;
+    let rows = 0;
+    const config = ingestConfig(this.env);
+    const orgScope = createDb(this.env).forOrg(this.orgId);
+    if (now - this.channels.at > RELOAD_MS) {
+      this.channels = { list: await loadChannels(orgScope, config.encryptionKey), at: now };
+    }
+    const candidates: AlertCandidate[] = changed.map(({ inc, wasNew, text }) => ({
+      id: inc.id,
+      isNew: wasNew,
+      severity: text.severity,
+      notified: inc.snapshot.notifiedSeverity,
+      escalated: Boolean(inc.snapshot.escalatedOnce),
+      title: text.title,
+      riskScore: text.riskScore,
+      summary: text.summarySimple,
+      actions: text.actions,
+      possibleSuccess: inc.snapshot.possibleSuccess,
+    }));
+    if (this.channels.list.length) {
+      const outcomes = await sendAlerts({
+        scope: orgScope,
+        config,
+        channels: this.channels.list,
+        incidents: candidates,
+        site: { id: this.siteId, domain: this.site.domain },
+        now,
+      });
+      for (const { inc } of changed) {
+        const o = outcomes.get(inc.id);
+        if (!o) continue;
+        inc.snapshot.notifiedSeverity = o.notified;
+        inc.snapshot.escalatedOnce = o.escalated;
+        await scope.update(
+          schema.incidents,
+          { snapshot: inc.snapshot as unknown as Record<string, unknown> },
+          eq(schema.incidents.id, inc.id),
+        );
+        rows += 2;
+      }
+    }
+    for (const { inc, wasNew } of changed) {
+      if (wasNew) rows += await this.autoBlock(scope, inc, now);
+    }
+    for (const { inc, wasNew, text } of changed) {
+      if (
+        wasNew &&
+        this.env.AI &&
+        severityRank(text.severity) >= severityRank("medium") &&
+        this.aiBudget(now)
+      ) {
+        this.ctx.waitUntil(this.aiNote(inc, text));
+      }
+    }
+    return rows;
+  }
+
+  /**
+   * Opt-in auto-block (SPEC §11): a rule with autoBlockHours > 0 blocks the
+   * source for that long. Never a verified search engine, never an allowlisted
+   * source (they never reach here), never anything but a single address.
+   */
+  private async autoBlock(scope: SiteScope, inc: OpenIncident, now: number): Promise<number> {
+    const s = inc.snapshot;
+    if (!s.ip || s.attackerKey !== s.ip || s.searchEngine) return 0;
+    const hours = Math.max(
+      0,
+      ...Object.keys(s.rules).map((r) => this.settings.get(r)?.params.autoBlockHours ?? 0),
+    );
+    if (!hours) return 0;
+    const active = await scope.first(
+      schema.lists,
+      and(
+        eq(schema.lists.kind, "block"),
+        eq(schema.lists.value, s.ip),
+        or(isNull(schema.lists.expiresAt), gt(schema.lists.expiresAt, now)),
+      ),
+    );
+    if (active) return 0;
+    const rule =
+      Object.keys(s.rules).find((r) => (this.settings.get(r)?.params.autoBlockHours ?? 0) > 0) ??
+      "";
+    await scope.insert(schema.lists, {
+      id: newId(now),
+      kind: "block",
+      match: "ip",
+      value: s.ip,
+      reason: `Auto-blocked: ${RULE_BY_ID.get(rule)?.name ?? rule}`,
+      expiresAt: now + hours * 3_600_000,
+    });
+    await createDb(this.env)
+      .forOrg(this.orgId)
+      .insert(schema.auditLog, {
+        id: newId(now),
+        actorId: "system",
+        action: "list.block.auto",
+        target: s.ip,
+        ip: null,
+        ts: now,
+      });
+    return 3;
+  }
+
+  private aiBudget(now: number): boolean {
+    const today = day(now);
+    if (this.ai.day !== today) this.ai = { day: today, n: 0 };
+    if (this.ai.n >= AI_DAILY_PER_SITE) return false;
+    this.ai.n += 1;
+    return true;
+  }
+
+  private async aiNote(
+    inc: OpenIncident,
+    text: ReturnType<typeof describeIncident>,
+  ): Promise<void> {
+    try {
+      const note = await summarize(this.env.AI as Ai, inc.snapshot, text);
+      if (!note) return;
+      const scope = await createDb(this.env).forOrg(this.orgId).forSite(this.siteId);
+      await scope.update(schema.incidents, { aiSummary: note }, eq(schema.incidents.id, inc.id));
+    } catch (err) {
+      console.error("ai summary failed", err instanceof Error ? err.name : "unknown");
+    }
   }
 
   /** Open incidents, newest activity first (diagnostics and tests). */
@@ -191,6 +361,7 @@ export class SiteMonitor extends DurableObject<Env> {
     s.targetsLoginOrAdmin ||= targetsLoginOrAdmin(e);
     s.tor ||= e.tor;
     s.hosting ||= e.hosting;
+    s.searchEngine ||= e.bot === "search_engine";
     if (
       e.identifierHash &&
       !s.accountsSeen.includes(e.identifierHash.slice(0, 12)) &&
@@ -341,6 +512,10 @@ export class SiteMonitor extends DurableObject<Env> {
       scope.select(schema.ruleOverrides, { limit: 100 }),
     ]);
     this.allow = lists.map((l) => ({ match: l.match, value: l.value, expiresAt: l.expiresAt }));
+    const site = await createDb(this.env)
+      .forOrg(orgId)
+      .first(schema.sites, eq(schema.sites.id, siteId));
+    if (site) this.site = { domain: site.domainDisplay, timezone: site.timezone };
     this.settings = new Map(
       overrides.map((o) => [
         o.ruleId,

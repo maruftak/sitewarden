@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { MailConfig } from "@soc/notify";
 import type { Env } from "./env.ts";
 
 const schema = z
@@ -8,6 +9,15 @@ const schema = z
     DEV_TRAFFIC_MIRROR: z.enum(["0", "1"]).optional(),
     /** Local only: DNS-over-HTTPS resolver for crawler verification. */
     DOH_URL: z.url().optional(),
+    /** Dashboard origin, for links in alerts. */
+    APP_ORIGIN: z.url({ protocol: /^https?$/ }).transform((v) => new URL(v).origin),
+    /** Same secret as the API's: opens sealed channel configs. */
+    ENCRYPTION_KEY: z.string().min(32, "ENCRYPTION_KEY must be at least 32 characters"),
+    EMAIL_TRANSPORT: z.enum(["resend", "sink"]),
+    EMAIL_FROM: z.string().min(3),
+    RESEND_API_KEY: z.string().min(1).optional(),
+    MAIL_SINK_URL: z.url().optional(),
+    TELEGRAM_BOT_TOKEN: z.string().min(1).optional(),
   })
   .superRefine((c, ctx) => {
     if (c.ENVIRONMENT !== "staging" && c.ENVIRONMENT !== "production") return;
@@ -21,6 +31,10 @@ export interface IngestConfig {
   environment: z.infer<typeof schema>["ENVIRONMENT"];
   mirror: boolean;
   dohUrl: string | undefined;
+  appOrigin: string;
+  encryptionKey: string;
+  mail: MailConfig;
+  telegramToken: string | undefined;
 }
 
 const cache = new WeakMap<object, IngestConfig>();
@@ -35,10 +49,20 @@ export function ingestConfig(env: Env): IngestConfig {
       `Invalid configuration: ${parsed.error.issues.map((i) => i.message).join("; ")}`,
     );
   }
-  const config = {
-    environment: parsed.data.ENVIRONMENT,
-    mirror: parsed.data.DEV_TRAFFIC_MIRROR === "1",
-    dohUrl: parsed.data.DOH_URL,
+  const d = parsed.data;
+  const config: IngestConfig = {
+    environment: d.ENVIRONMENT,
+    mirror: d.DEV_TRAFFIC_MIRROR === "1",
+    dohUrl: d.DOH_URL,
+    appOrigin: d.APP_ORIGIN,
+    encryptionKey: d.ENCRYPTION_KEY,
+    mail: {
+      transport: d.EMAIL_TRANSPORT,
+      from: d.EMAIL_FROM,
+      resendApiKey: d.RESEND_API_KEY,
+      sinkUrl: d.MAIL_SINK_URL,
+    },
+    telegramToken: d.TELEGRAM_BOT_TOKEN,
   };
   cache.set(env, config);
   return config;

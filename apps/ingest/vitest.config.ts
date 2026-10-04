@@ -8,6 +8,10 @@ export default defineConfig({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
         bindings: {
+          ENVIRONMENT: "test",
+          APP_ORIGIN: "https://app.test",
+          ENCRYPTION_KEY: "test-encryption-key-test-encryption-key",
+          MAIL_SINK_URL: "https://mail.test/mail",
           TEST_MIGRATIONS: await readD1Migrations(
             path.join(import.meta.dirname, "../../packages/db/migrations"),
           ),
