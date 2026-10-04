@@ -16,28 +16,31 @@ export const SEARCH_ENGINES = [
   "petalbot",
 ] as const;
 
-export const AI_CRAWLERS = [
-  "gptbot",
-  "chatgpt-user",
-  "oai-searchbot",
-  "claudebot",
-  "claude-user",
-  "claude-searchbot",
+/** AI crawler user agents, as written in robots.txt (case-insensitive there). */
+export const AI_CRAWLER_AGENTS = [
+  "GPTBot",
+  "ChatGPT-User",
+  "OAI-SearchBot",
+  "ClaudeBot",
+  "Claude-User",
+  "Claude-SearchBot",
   "anthropic-ai",
-  "ccbot",
-  "perplexitybot",
-  "perplexity-user",
-  "bytespider",
-  "amazonbot",
-  "meta-externalagent",
-  "meta-externalfetcher",
-  "google-extended",
-  "applebot-extended",
+  "CCBot",
+  "PerplexityBot",
+  "Perplexity-User",
+  "Bytespider",
+  "Amazonbot",
+  "Meta-ExternalAgent",
+  "Meta-ExternalFetcher",
+  "Google-Extended",
+  "Applebot-Extended",
   "cohere-ai",
-  "diffbot",
-  "youbot",
-  "timpibot",
+  "Diffbot",
+  "YouBot",
+  "Timpibot",
 ] as const;
+
+export const AI_CRAWLERS: readonly string[] = AI_CRAWLER_AGENTS.map((a) => a.toLowerCase());
 
 export const SEO_TOOLS = [
   "ahrefsbot",
@@ -116,3 +119,21 @@ export const AUTOMATION = [
   "crawler",
   "spider",
 ] as const;
+
+/**
+ * Hostname suffixes a search engine's reverse DNS must end with (SPEC §9.1).
+ * Forward DNS must then resolve back to the same IP. Engines without a
+ * published reverse-DNS scheme are absent and stay "claimed".
+ */
+export const CRAWLER_DOMAINS: Readonly<Record<string, readonly string[]>> = {
+  googlebot: ["googlebot.com", "google.com", "googleusercontent.com"],
+  "google-inspectiontool": ["googlebot.com", "google.com"],
+  bingbot: ["search.msn.com"],
+  applebot: ["applebot.apple.com"],
+  yandexbot: ["yandex.ru", "yandex.net", "yandex.com"],
+  baiduspider: ["baidu.com", "baidu.jp"],
+  slurp: ["crawl.yahoo.net"],
+  seznambot: ["seznam.cz"],
+  naverbot: ["naver.com"],
+  petalbot: ["petalsearch.com", "aspiegel.com"],
+};

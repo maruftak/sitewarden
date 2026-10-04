@@ -1,21 +1,15 @@
 /**
- * Analytics Engine "traffic" data points (SPEC §7, ADR 0008). Every point is
- * indexed by the site id of the authenticated key, never by caller input, so
- * scoped queries (`WHERE index1 = siteId`) see only that site.
- *
- * blob1 source  blob2 kind  blob3 path  blob4 country  blob5 asn
- * blob6 bot     blob7 device  blob8 status class  blob9 visitor hash
- * blob10 referrer host  blob11 method
- * double1 count  double2 duration ms  double3 bytes  double4 status
+ * Builds the named traffic fields for one page view or server event
+ * (layout: packages/shared/src/traffic.ts, ADR 0008). Nothing personal: no
+ * IP, no query string, referrer host only.
  */
-import { classifyBot, deviceClass, type BotClass } from "@soc/detections";
-import { truncateUtf8, type CollectPayload, type ServerEvent } from "@soc/shared";
-
-export interface TrafficPoint {
-  indexes: [string];
-  blobs: string[];
-  doubles: number[];
-}
+import { botName, classifyBot, deviceClass, type BotClass } from "@soc/detections";
+import {
+  truncateUtf8,
+  type CollectPayload,
+  type ServerEvent,
+  type TrafficFields,
+} from "@soc/shared";
 
 export interface Geo {
   country: string;
@@ -45,59 +39,78 @@ export function referrerHost(referrer: string | undefined, siteDomain: string): 
   }
 }
 
-export function collectPoint(
-  siteId: string,
-  siteDomain: string,
-  p: CollectPayload,
-  ctx: { userAgent: string; geo: Geo; visitorHash: string },
-): { point: TrafficPoint; bot: BotClass } {
-  const bot = classifyBot({
-    userAgent: ctx.userAgent,
-    asn: ctx.geo.asn,
+export function classifySnippet(p: CollectPayload, userAgent: string, geo: Geo): BotClass {
+  return classifyBot({
+    userAgent,
+    asn: geo.asn,
     webdriver: p.wd,
     ranJs: true,
     screenWidth: p.sw,
     screenHeight: p.sh,
   });
+}
+
+export function classifyEvent(e: ServerEvent): BotClass {
+  const relayedView = e.type === "pageview";
+  return classifyBot({
+    userAgent: e.ua,
+    asn: e.asn ?? null,
+    webdriver: e.webdriver,
+    ranJs: relayedView,
+    screenWidth: e.screenWidth,
+    screenHeight: e.screenHeight,
+  });
+}
+
+export function collectFields(
+  siteDomain: string,
+  p: CollectPayload,
+  ctx: { userAgent: string; geo: Geo; visitorHash: string; bot: BotClass },
+): TrafficFields {
   return {
-    bot,
-    point: {
-      indexes: [siteId],
-      blobs: [
-        "snippet",
-        "pageview",
-        pathOnly(p.p),
-        ctx.geo.country,
-        ctx.geo.asn === null ? "" : String(ctx.geo.asn),
-        bot,
-        deviceClass(ctx.userAgent),
-        "",
-        ctx.visitorHash,
-        referrerHost(p.r, siteDomain),
-        "GET",
-      ],
-      doubles: [1, 0, 0, 0],
-    },
+    source: "snippet",
+    kind: "pageview",
+    path: pathOnly(p.p),
+    country: ctx.geo.country,
+    asn: ctx.geo.asn === null ? "" : String(ctx.geo.asn),
+    bot: ctx.bot,
+    device: deviceClass(ctx.userAgent),
+    statusClass: "",
+    visitor: ctx.visitorHash,
+    referrer: referrerHost(p.r, siteDomain),
+    method: "GET",
+    botName: botName(ctx.userAgent),
+    rules: "",
+    count: 1,
+    durationMs: 0,
+    bytes: 0,
+    status: 0,
   };
 }
 
-export function eventPoint(siteId: string, e: ServerEvent, source: "sdk"): TrafficPoint {
-  const asn = e.asn ?? null;
+export function eventFields(
+  siteDomain: string,
+  e: ServerEvent,
+  source: "sdk" | "edge",
+  ctx: { bot: BotClass; visitorHash: string },
+): TrafficFields {
   return {
-    indexes: [siteId],
-    blobs: [
-      source,
-      e.type,
-      pathOnly(e.path),
-      e.country ?? "",
-      asn === null ? "" : String(asn),
-      classifyBot({ userAgent: e.ua, asn }),
-      deviceClass(e.ua),
-      statusClass(e.status),
-      "",
-      "",
-      truncateUtf8((e.method ?? "").toUpperCase(), 16),
-    ],
-    doubles: [1, e.durationMs ?? 0, e.bytes ?? 0, e.status ?? 0],
+    source,
+    kind: e.type,
+    path: pathOnly(e.path),
+    country: e.country ?? "",
+    asn: e.asn === undefined ? "" : String(e.asn),
+    bot: ctx.bot,
+    device: deviceClass(e.ua),
+    statusClass: statusClass(e.status),
+    visitor: ctx.visitorHash,
+    referrer: referrerHost(e.referrer, siteDomain),
+    method: truncateUtf8((e.method ?? "").toUpperCase(), 16),
+    botName: botName(e.ua),
+    rules: "",
+    count: e.count ?? 1,
+    durationMs: e.durationMs ?? 0,
+    bytes: e.bytes ?? 0,
+    status: e.status ?? 0,
   };
 }

@@ -22,6 +22,13 @@
       "when": 1791060012948,
       "tag": "0002_hardening_backup_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1791107704088,
+      "tag": "0003_dev_traffic_mirror",
+      "breakpoints": true
     }
   ]
 }

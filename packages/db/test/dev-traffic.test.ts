@@ -1,0 +1,87 @@
+import { env } from "cloudflare:test";
+import { expect, test } from "vitest";
+import { newId, type TrafficFields } from "@soc/shared";
+import { createDb } from "../src/index.ts";
+
+const base: TrafficFields = {
+  source: "snippet",
+  kind: "pageview",
+  path: "/",
+  country: "GB",
+  asn: "2856",
+  bot: "human",
+  device: "desktop",
+  statusClass: "",
+  visitor: "v1",
+  referrer: "",
+  method: "GET",
+  botName: "",
+  rules: "",
+  count: 1,
+  durationMs: 0,
+  bytes: 0,
+  status: 0,
+};
+
+const HOUR = 3_600_000;
+
+test("dev traffic store answers the TrafficStore contract for one site only", async () => {
+  const store = createDb(env).devTraffic;
+  const site = newId();
+  const other = newId();
+  const t0 = 10 * HOUR;
+  await store.insert(site, t0, base);
+  await store.insert(site, t0 + 1, {
+    ...base,
+    path: "/menu",
+    visitor: "v1",
+    referrer: "news.example",
+  });
+  await store.insert(site, t0 + 2, { ...base, visitor: "v2", country: "TR" });
+  await store.insert(site, t0 + HOUR, {
+    ...base,
+    source: "sdk",
+    kind: "request",
+    bot: "scanner",
+    botName: "sqlmap",
+    visitor: "",
+    rules: "WEB-001",
+    count: 5,
+    status: 403,
+  });
+  await store.insert(other, t0, { ...base, count: 100 });
+
+  expect(await store.summary(site, 0, 100 * HOUR)).toEqual({
+    pageviews: 3,
+    visitors: 2,
+    requests: 5,
+    botRequests: 5,
+    attacks: 5,
+  });
+  expect(await store.series(site, 0, 100 * HOUR, HOUR)).toEqual([
+    { t: t0, pageviews: 3, requests: 0, bots: 0, attacks: 0 },
+    { t: t0 + HOUR, pageviews: 0, requests: 5, bots: 5, attacks: 5 },
+  ]);
+  expect(await store.top(site, 0, 100 * HOUR, "country", "all", 10)).toEqual([
+    { key: "GB", n: 7 },
+    { key: "TR", n: 1 },
+  ]);
+  expect(await store.top(site, 0, 100 * HOUR, "country", "humans", 10)).toEqual([
+    { key: "GB", n: 2 },
+    { key: "TR", n: 1 },
+  ]);
+  expect(await store.top(site, 0, 100 * HOUR, "botName", "bots", 10)).toEqual([
+    { key: "sqlmap", n: 5 },
+  ]);
+  expect(await store.top(site, 0, 100 * HOUR, "referrer", "all", 10)).toEqual([
+    { key: "news.example", n: 1 },
+  ]);
+  const live = await store.live(site, 2);
+  expect(live.map((r) => [r.kind, r.status, r.rules])).toEqual([
+    ["request", 403, "WEB-001"],
+    ["pageview", 0, ""],
+  ]);
+  expect(await store.lastEventAt(site)).toBe(t0 + HOUR);
+  expect(await store.lastEventAt(newId())).toBeNull();
+  expect((await store.summary(site, t0 + 2 * HOUR, 100 * HOUR)).pageviews).toBe(0);
+});

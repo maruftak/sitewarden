@@ -6,6 +6,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "observability": { "enabled": true },
+  "vars": { "ENVIRONMENT": "development" },
   "d1_databases": [
     {
       "binding": "DB",

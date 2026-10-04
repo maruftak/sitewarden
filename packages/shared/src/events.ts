@@ -36,6 +36,8 @@ export type CollectPayload = z.infer<typeof collectSchema>;
 /** Event types SDKs and plugins may send (SPEC §6 Method 4). */
 export const SERVER_EVENT_TYPES = [
   "request",
+  /** A snippet page view relayed by the edge connector (ADR 0004 §3). */
+  "pageview",
   "auth.login.success",
   "auth.login.failure",
   "auth.logout",
@@ -73,6 +75,13 @@ export const serverEventSchema = z.object({
     .regex(/^[A-Z]{2}$/)
     .optional(),
   asn: int(0, 2 ** 32 - 1).optional(),
+  /** Requests folded into this one by the edge connector's pre-aggregation (ADR 0004 §4). */
+  count: int(1, 100_000).optional(),
+  /** Page-view fields relayed from the snippet by the edge connector. */
+  referrer: optText(512),
+  webdriver: z.boolean().optional(),
+  screenWidth: int(0, 20_000).optional(),
+  screenHeight: int(0, 20_000).optional(),
 });
 export type ServerEvent = z.infer<typeof serverEventSchema>;
 

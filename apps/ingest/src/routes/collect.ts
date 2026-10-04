@@ -3,9 +3,12 @@ import { collectSchema, INGEST_LIMITS } from "@soc/shared";
 import { clientIp, fail, geoOf, type IngestContext, type IngestEnv } from "../context.ts";
 import { parseJson, readCapped } from "../lib/body.ts";
 import { siteForKey } from "../lib/keys.ts";
+import { ingestConfig } from "../config.ts";
+import { MAX_VERIFICATIONS_PER_INVOCATION, settleBotClass } from "../lib/crawlers.ts";
 import { checkIngestLimits } from "../lib/limits.ts";
-import { collectPoint } from "../lib/points.ts";
+import { classifySnippet, collectFields } from "../lib/points.ts";
 import { dailySalt, visitorHash } from "../lib/salt.ts";
+import { writeTraffic } from "../lib/write.ts";
 
 /** Host of the page that sent the beacon: Origin, else Referer. */
 function pageHost(c: IngestContext): string | null {
@@ -39,6 +42,7 @@ export const collectRoutes = new Hono<IngestEnv>()
     }),
   )
   .post("/", async (c) => {
+    const config = ingestConfig(c.env);
     const raw = await readCapped(c.req.raw, INGEST_LIMITS.collectMaxBytes);
     if (raw === null) return fail(c, 413, "too_large");
     const parsed = collectSchema.safeParse(parseJson(raw));
@@ -56,12 +60,19 @@ export const collectRoutes = new Hono<IngestEnv>()
       return fail(c, 403, "origin_mismatch");
 
     const ua = c.req.header("user-agent") ?? "";
+    const geo = geoOf(c);
+    const bot = await settleBotClass(classifySnippet(payload, ua, geo), ua, ip, {
+      dohUrl: config.dohUrl,
+      ctx: c.executionCtx,
+      budget: { left: MAX_VERIFICATIONS_PER_INVOCATION },
+    });
     const salt = await dailySalt(c.env, c.executionCtx);
-    const { point } = collectPoint(site.siteId, site.domainAscii, payload, {
+    const fields = collectFields(site.domainAscii, payload, {
       userAgent: ua,
-      geo: geoOf(c),
+      geo,
+      bot,
       visitorHash: await visitorHash(salt, site.siteId, ip, ua),
     });
-    c.env.TRAFFIC.writeDataPoint(point);
+    await writeTraffic(c.env, config, site.siteId, fields);
     return c.body(null, 202, cors(c.req.header("origin")));
   });

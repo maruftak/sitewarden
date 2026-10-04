@@ -51,7 +51,15 @@ export async function skipPasskeyPrompt(page: Page): Promise<void> {
 
 export async function expectAccessible(page: Page): Promise<void> {
   // Measure the settled page, not a frame of the entrance animation.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  // Infinite animations (a "waiting" pulse) never finish, so skip them.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+        .map((a) => a.finished),
+    ),
+  );
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag22aa"])
     .analyze();

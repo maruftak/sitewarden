@@ -75,10 +75,13 @@ test("new owner signs up, secures the account, adds and verifies a site", async 
 
   await expect(page.getByRole("heading", { name: domain })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Ownership confirmed" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Waiting for the first visit" })).toBeVisible();
   await expect(page.getByText(secretKey ?? "")).toHaveCount(0);
   await expectAccessible(page);
 
   // Expert mode reveals machine detail; Simple hides it.
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByText("domain_ascii")).toHaveCount(0);
   await page.getByText("Expert", { exact: true }).click();
   await expect(page.getByText("domain_ascii")).toBeVisible();
 

@@ -5,39 +5,7 @@ import { authClient } from "../lib/auth-client.ts";
 import { setCsrfToken } from "../lib/api.ts";
 import { useMode, useTheme, type Mode, type Theme } from "../lib/prefs.ts";
 import { useSession } from "../lib/session.ts";
-
-function Segmented<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: { id: T; label: string }[];
-  onChange: (v: T) => void;
-}) {
-  return (
-    <fieldset className="flex rounded-lg bg-paper-sunk p-0.5">
-      <legend className="sr-only">{label}</legend>
-      {options.map((o) => (
-        <label
-          key={o.id}
-          className="cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-ink-soft has-checked:bg-paper-raised has-checked:text-ink has-checked:shadow-raised has-focus-visible:outline-2 has-focus-visible:outline-focus"
-        >
-          <input
-            type="radio"
-            className="sr-only"
-            name={label}
-            checked={value === o.id}
-            onChange={() => onChange(o.id)}
-          />
-          {o.label}
-        </label>
-      ))}
-    </fieldset>
-  );
-}
+import { Segmented } from "./Segmented.tsx";
 
 export function Shell({ children }: { children: ReactNode }) {
   const session = useSession();

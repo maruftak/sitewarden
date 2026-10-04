@@ -98,3 +98,15 @@ export function isPublicIp(ip: string): boolean {
   if (v6 !== null) return !v6Blocked(v6);
   return false;
 }
+
+/** DNS name for a reverse (PTR) lookup, or null for anything that isn't an IP. */
+export function reverseDnsName(ip: string): string | null {
+  const v4 = parseV4(ip);
+  if (v4 !== null) {
+    return `${[v4 & 255, (v4 >>> 8) & 255, (v4 >>> 16) & 255, v4 >>> 24].join(".")}.in-addr.arpa`;
+  }
+  const v6 = expandV6(ip);
+  if (v6 === null) return null;
+  const nibbles = v6.flatMap((g) => g.toString(16).padStart(4, "0").split(""));
+  return `${nibbles.reverse().join(".")}.ip6.arpa`;
+}

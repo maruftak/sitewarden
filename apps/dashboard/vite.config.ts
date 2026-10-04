@@ -1,6 +1,43 @@
+import { createHash } from "node:crypto";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
+import { buildSnippet } from "../../packages/snippet/src/build-lib.ts";
+
+/** Versioned path: a new snippet version gets a new file, so pinned SRI hashes never break. */
+const SNIPPET_PATH = "/s/v1.js";
+
+/**
+ * Builds the browser snippet and serves it from the dashboard's static assets
+ * (Pages: unlimited and free, ADR 0004 §1). Publishes its SRI hash to the app.
+ */
+function snippetPlugin(ingestUrl: string): Plugin {
+  let code = "";
+  return {
+    name: "soc-snippet",
+    async config() {
+      code = await buildSnippet(ingestUrl);
+      const sri = `sha384-${createHash("sha384").update(code).digest("base64")}`;
+      return {
+        define: {
+          __SNIPPET_PATH__: JSON.stringify(SNIPPET_PATH),
+          __SNIPPET_SRI__: JSON.stringify(sri),
+          __INGEST_URL__: JSON.stringify(ingestUrl),
+        },
+      };
+    },
+    configureServer(server) {
+      server.middlewares.use(SNIPPET_PATH, (_req, res) => {
+        res.setHeader("content-type", "text/javascript; charset=utf-8");
+        res.setHeader("access-control-allow-origin", "*");
+        res.end(code);
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: SNIPPET_PATH.slice(1), source: code });
+    },
+  };
+}
 
 const API = process.env.API_ORIGIN ?? "http://127.0.0.1:8787";
 
@@ -11,8 +48,11 @@ export default defineConfig(({ mode, command }) => {
   if (command === "build" && mode === "production" && env.VITE_TURNSTILE_MODE === "off") {
     throw new Error("VITE_TURNSTILE_MODE=off is not allowed in production builds");
   }
+  // Where the snippet sends beacons. Local and E2E default to the local ingest Worker.
+  const ingestUrl =
+    env.VITE_INGEST_URL ?? (mode === "production" ? "" : "http://127.0.0.1:8788/v1/collect");
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), snippetPlugin(ingestUrl)],
     server: { port: 5173, strictPort: true, proxy: { "/api": API } },
     preview: { port: 4173, strictPort: true, proxy: { "/api": API } },
     build: { target: "es2022", sourcemap: false },

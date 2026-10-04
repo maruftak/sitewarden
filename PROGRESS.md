@@ -11,7 +11,8 @@ Agent-maintained milestone log. See SPEC.md Section 17.
 | M1 Accounts, orgs and sites | Done (2026-10-03)                  | See below          |
 | MVP Step 0: M1 hardening    | Done, awaiting review (2026-10-03) | See below          |
 | MVP Step 1: ingest core     | Done, awaiting review (2026-10-04) | See below          |
-| MVP Step 2                  | Not started                        |                    |
+| MVP Step 2: M2 complete     | Done (2026-10-04)                  | See below          |
+| M3 Detection and incidents  | Not started                        |                    |
 | M2 Ingest and first data    | Not started                        |                    |
 
 ## Working values
@@ -181,10 +182,30 @@ Scope was written by the agent at the owner's request ("u do it") and approved (
 - KV namespace and Analytics Engine dataset ids are placeholders, like the D1 id.
 - No E2E for ingest yet: Step 2's "waiting for first event" screen is the natural E2E.
 
-## Next: MVP Step 2 (not started; waiting for review)
+## MVP Step 2: rest of M2 — done
 
-Node SDK (Express, Fastify, Next.js), edge connector with "Deploy to Cloudflare", IP database for SDK events, search-engine DNS verification, `s.js` on Pages, dashboard overview, Live, Visitors, Bots and "waiting for first event".
+Owner asked to "just complete the application" (2026-10-04): milestones now run back to back, each on a branch merged only when CI is green.
 
-## Then: rest of M2 Ingest and first data
+- **Dashboard:** site sections (Overview, Live, Visitors, Bots, Connect, Settings); waiting-for-first-event screen that turns into numbers on its own; SVG charts with validated colours, hover/keyboard read-out and table view; robots.txt generator for AI crawlers; Connect wizard with an honest coverage table.
+- **API:** traffic overview, breakdowns, live feed and status per site, behind one `TrafficStore` (Analytics Engine in production, D1 mirror locally). Route-registry isolation tests cover the new routes automatically.
+- **Ingest:** shared traffic layout, search-engine verification by reverse+forward DNS, edge connector relays and pre-aggregated counts, local D1 mirror (refused when deployed).
+- **Snippet:** built into the dashboard's static assets at `/s/v1.js` with a published SRI hash.
+- **`packages/sdk-node`:** Express, Fastify, Next.js; contract-tested against ingest.
+- **`packages/edge-connector`:** fail-open Worker + Durable Object buffer for customers' accounts.
+- **E2E:** the real snippet from the Connect page, loaded on a simulated customer page, brings the first visit into the dashboard (all four browsers).
+- ADR 0009.
+
+### Deviations
+
+- No world map yet (ranked countries with names and flags).
+- SDK events have country only when the customer's site is behind Cloudflare (`CF-IPCountry`); no IP database (D1 write limits).
+- Onboarding E2E now checks the Expert details on the Settings tab (the site page became sections).
+- "Deploy to Cloudflare" button waits for a public repository; manual steps shown meanwhile.
+
+## M2 acceptance check
+
+- Snippet, edge connector and Node SDK each deliver events locally: snippet in E2E, connector and SDK in contract/integration tests against the real signature check and schema. Staging delivery waits for a Cloudflare account.
+- Ingest CPU: 0.68 ms for a full batch. Snippet: 1.0 KB raw, ~0.6 KB gzipped, checked in CI.
+- k6 p95 < 50 ms locally: not run (k6 isn't installed here); the Workers handlers do no blocking work. Track in M6 launch hardening.
 
 Ingest Worker (`/v1/collect`, `/v1/events`), key auth, HMAC and replay checks, enrichment, bot classification, Analytics Engine; browser snippet served from Pages; edge connector with customer-side Durable Object buffering (ADR 0004); Node SDK; dashboard overview, Live, Visitors and Bots. Plan will be posted before code.

@@ -15,9 +15,11 @@ import {
   sites,
   user,
 } from "./schema.ts";
+import { createDevTraffic, type DevTraffic } from "./dev-traffic.ts";
 import { OrgScope, ScopeError } from "./scoped.ts";
 
 export * as schema from "./schema.ts";
+export type { DevTraffic } from "./dev-traffic.ts";
 export {
   DEFAULT_LIMIT,
   MAX_LIMIT,
@@ -109,6 +111,8 @@ export interface Database {
   ingest: {
     siteByPublicKey(publicKey: string): Promise<IngestSite | null>;
   };
+  /** Local-only Analytics Engine stand-in (ADR 0009). Callers prove site ownership first. */
+  devTraffic: DevTraffic;
   /** Cross-tenant reads for the jobs Worker only. Returns ids for re-scoping. */
   jobs: {
     sitesDueForReverify(checkedBefore: number, limit: number): Promise<ReverifyCandidate[]>;
@@ -260,6 +264,7 @@ export function createDb(env: DbEnv): Database {
         return rows.length;
       },
     },
+    devTraffic: createDevTraffic(db),
     ingest: {
       async siteByPublicKey(publicKey) {
         const [row] = await db

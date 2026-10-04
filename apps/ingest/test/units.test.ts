@@ -7,7 +7,7 @@ import {
   memoryLimit,
   resetMemoryLimits,
 } from "../src/lib/limits.ts";
-import { eventPoint, pathOnly, referrerHost, statusClass } from "../src/lib/points.ts";
+import { eventFields, pathOnly, referrerHost, statusClass } from "../src/lib/points.ts";
 import { verifySignature } from "../src/lib/signature.ts";
 import { testEnv } from "./harness.ts";
 
@@ -59,21 +59,12 @@ describe("point helpers", () => {
   });
 
   test("events without optional fields", () => {
-    const p = eventPoint("site", { type: "app.error", ts: 1, ip: "x" }, "sdk");
-    expect(p.blobs).toEqual([
-      "sdk",
-      "app.error",
-      "/",
-      "",
-      "",
-      "automation",
-      "unknown",
-      "",
-      "",
-      "",
-      "",
-    ]);
-    expect(p.doubles).toEqual([1, 0, 0, 0]);
+    const f = eventFields("a.example", { type: "app.error", ts: 1, ip: "x" }, "sdk", {
+      bot: "automation",
+      visitorHash: "",
+    });
+    expect(f).toMatchObject({ path: "/", country: "", asn: "", device: "unknown", method: "" });
+    expect([f.count, f.durationMs, f.bytes, f.status]).toEqual([1, 0, 0, 0]);
   });
 });
 

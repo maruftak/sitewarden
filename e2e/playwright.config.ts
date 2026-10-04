@@ -29,6 +29,12 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
+      command: "./start-ingest.sh",
+      url: "http://127.0.0.1:8788/health",
+      reuseExistingServer: false,
+      timeout: 180_000,
+    },
+    {
       command:
         "pnpm --dir ../apps/dashboard exec vite build --mode e2e && pnpm --dir ../apps/dashboard exec vite preview --mode e2e",
       url: "http://localhost:4173",

@@ -9,7 +9,13 @@ import { PasskeyPromptPage } from "./routes/passkey-prompt.tsx";
 import { RecoverNewFactorPage } from "./routes/recover.tsx";
 import { SecuritySetupPage } from "./routes/security.tsx";
 import { NewSitePage } from "./routes/site-new.tsx";
-import { SiteDetailPage } from "./routes/site-detail.tsx";
+import { SiteBotsPage } from "./routes/site-bots.tsx";
+import { SiteConnectPage } from "./routes/site-connect.tsx";
+import { SiteLayout } from "./routes/site-layout.tsx";
+import { SiteLivePage } from "./routes/site-live.tsx";
+import { SiteOverviewPage } from "./routes/site-overview.tsx";
+import { SiteSettingsPage } from "./routes/site-settings.tsx";
+import { SiteVisitorsPage } from "./routes/site-visitors.tsx";
 import { SitesPage } from "./routes/sites.tsx";
 
 const root = createRootRoute({
@@ -28,6 +34,12 @@ const guarded = (Component: () => React.ReactNode) => () => (
     <Component />
   </RequireSession>
 );
+
+const siteRoute = createRoute({
+  getParentRoute: () => root,
+  path: "/o/$orgId/sites/$siteId",
+  component: guarded(SiteLayout),
+});
 
 const routes = [
   createRoute({ getParentRoute: () => root, path: "/login", component: LoginPage }),
@@ -54,11 +66,18 @@ const routes = [
     path: "/o/$orgId/sites/new",
     component: guarded(NewSitePage),
   }),
-  createRoute({
-    getParentRoute: () => root,
-    path: "/o/$orgId/sites/$siteId",
-    component: guarded(SiteDetailPage),
-  }),
+  siteRoute.addChildren(
+    (
+      [
+        ["/", SiteOverviewPage],
+        ["live", SiteLivePage],
+        ["visitors", SiteVisitorsPage],
+        ["bots", SiteBotsPage],
+        ["connect", SiteConnectPage],
+        ["settings", SiteSettingsPage],
+      ] as const
+    ).map(([path, component]) => createRoute({ getParentRoute: () => siteRoute, path, component })),
+  ),
   createRoute({
     getParentRoute: () => root,
     path: "/o/$orgId/audit",
