@@ -4,7 +4,7 @@
  * site scopes) ANDed onto the caller's condition; every insert has org_id
  * (and site_id) overwritten. Scope ids cannot be changed through update().
  */
-import { count, eq, sql, type InferSelectModel, type SQL } from "drizzle-orm";
+import { count, eq, getTableColumns, sql, type InferSelectModel, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { AnySQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { idSchema } from "@soc/shared";
@@ -25,6 +25,8 @@ export interface SelectOptions {
 }
 
 export const DEFAULT_LIMIT = 100;
+/** D1 allows at most 100 bound parameters per statement. */
+const MAX_BOUND_PARAMS = 100;
 export const MAX_LIMIT = 1000;
 
 export class ScopeError extends Error {
@@ -102,6 +104,10 @@ abstract class BaseScope<TBase extends OrgTable> {
     return rows[0]?.n ?? 0;
   }
 
+  /**
+   * Inserts one or many rows. Large lists are split into statements under
+   * D1's 100 bound parameters each and sent as one batch.
+   */
   async insert<T extends TBase>(
     table: T,
     values: NoInfer<ScopedInsert<T> | ScopedInsert<T>[]>,
@@ -109,7 +115,16 @@ abstract class BaseScope<TBase extends OrgTable> {
     const list = Array.isArray(values) ? values : [values];
     if (list.length === 0) return;
     const scoped = list.map((v) => ({ ...stripScopeKeys(v), ...this.scopeValues() }));
-    await this.db.insert(table as SQLiteTable).values(scoped as never);
+    const columns = Object.keys(getTableColumns(table as SQLiteTable)).length;
+    const perStatement = Math.max(1, Math.floor(MAX_BOUND_PARAMS / columns));
+    const statements = [];
+    for (let i = 0; i < scoped.length; i += perStatement) {
+      statements.push(
+        this.db.insert(table as SQLiteTable).values(scoped.slice(i, i + perStatement) as never),
+      );
+    }
+    const [first, ...rest] = statements;
+    if (first) await this.db.batch([first, ...rest]);
   }
 
   /** Returns the number of rows changed. */

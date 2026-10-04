@@ -120,10 +120,18 @@ export interface Database {
   /** Platform-wide intel; contains no tenant identity (SPEC §9.6). */
   ipReputation: {
     get(ipOrCidr: string): Promise<IpReputation | null>;
+    /**
+     * Counts one more incident from this address (on any site). Only the IP,
+     * categories and a count are kept: never which site or org.
+     */
+    record(ip: string, categories: string[], now?: number): Promise<IpReputation>;
   };
 }
 
 const MAX_MEMBERSHIPS = 200;
+const REPUTATION_WINDOW_MS = 7 * 86_400_000;
+/** Three incidents in a week reach the "known malicious" line (INT-001: 70). */
+const REPUTATION_PER_SIGHTING = 25;
 /** Owners notified on account recovery. Bounds email use and per-invocation subrequests. */
 const MAX_RECOVERY_CONTACTS = 20;
 /** D1 allows 100 bound parameters per statement; an audit row binds 7. */
@@ -315,6 +323,32 @@ export function createDb(env: DbEnv): Database {
           .where(eq(ipReputation.ipOrCidr, ipOrCidr))
           .limit(1);
         return rows[0] ?? null;
+      },
+      async record(ip, categories, now = Date.now()) {
+        const [current] = await db
+          .select()
+          .from(ipReputation)
+          .where(eq(ipReputation.ipOrCidr, ip))
+          .limit(1);
+        // A week-old sighting no longer says much: start counting again.
+        const fresh = !current || now - current.lastSeen > REPUTATION_WINDOW_MS;
+        const seen = fresh ? 1 : current.seenOnSitesCount + 1;
+        const merged = [...new Set([...(fresh ? [] : current.categories), ...categories])].slice(
+          0,
+          20,
+        );
+        const row = {
+          ipOrCidr: ip,
+          score: Math.min(100, seen * REPUTATION_PER_SIGHTING),
+          categories: merged,
+          lastSeen: now,
+          seenOnSitesCount: seen,
+        };
+        await db
+          .insert(ipReputation)
+          .values(row)
+          .onConflictDoUpdate({ target: ipReputation.ipOrCidr, set: row });
+        return row;
       },
     },
   };

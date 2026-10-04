@@ -4,6 +4,9 @@ import type { IngestEnv } from "./context.ts";
 import { collectRoutes } from "./routes/collect.ts";
 import { eventRoutes } from "./routes/events.ts";
 
+export { BudgetGuard } from "./monitor/budget-guard.ts";
+export { SiteMonitor } from "./monitor/site-monitor.ts";
+
 /** Served at in.{{DOMAIN}} (SPEC §8). Bodies are attacker-controlled: never logged. */
 const app = new Hono<IngestEnv>();
 

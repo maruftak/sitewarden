@@ -16,8 +16,19 @@
     },
   ],
   "analytics_engine_datasets": [{ "binding": "TRAFFIC", "dataset": "soc_traffic" }],
-  // Daily visitor-hash salts; one write per day.
-  "kv_namespaces": [{ "binding": "SALTS", "id": "00000000000000000000000000000000" }],
+  // Daily visitor-hash salts (one write a day) and platform intel (Tor exits, budget alerts).
+  "kv_namespaces": [
+    { "binding": "SALTS", "id": "00000000000000000000000000000000" },
+    { "binding": "INTEL", "id": "11111111111111111111111111111111" },
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "SITE_MONITOR", "class_name": "SiteMonitor" },
+      { "name": "BUDGET_GUARD", "class_name": "BudgetGuard" },
+    ],
+  },
+  // Free plan requires SQLite-backed Durable Objects.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteMonitor", "BudgetGuard"] }],
   // Workers Rate Limiting. Free-plan availability unconfirmed (ADR 0008): if a
   // deploy refuses these, delete them and the in-isolate fallback takes over.
   "ratelimits": [

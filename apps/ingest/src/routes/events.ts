@@ -3,6 +3,7 @@ import { eventBatchSchema, INGEST_LIMITS, PUBLIC_KEY_RE } from "@soc/shared";
 import { clientIp, fail, type IngestEnv } from "../context.ts";
 import { parseJson, readCapped } from "../lib/body.ts";
 import { siteForKey } from "../lib/keys.ts";
+import { signatureHits } from "@soc/detections";
 import { ingestConfig } from "../config.ts";
 import { MAX_VERIFICATIONS_PER_INVOCATION, settleBotClass } from "../lib/crawlers.ts";
 import { checkIngestLimits } from "../lib/limits.ts";
@@ -10,6 +11,8 @@ import { classifyEvent, eventFields } from "../lib/points.ts";
 import { dailySalt, visitorHash } from "../lib/salt.ts";
 import { verifySignature } from "../lib/signature.ts";
 import { writeTraffic } from "../lib/write.ts";
+import { toDetectionEvent } from "../monitor/events.ts";
+import type { MonitorItem } from "../monitor/site-monitor.ts";
 
 const REPLAY_TTL_S = INGEST_LIMITS.hmacMaxSkewMs / 1000;
 const replayUrl = (sig: string) => `https://ingest-cache.internal/replay/${sig}`;
@@ -62,12 +65,31 @@ export const eventRoutes = new Hono<IngestEnv>().post("/", async (c) => {
   const salt = parsed.data.events.some((e) => e.type === "pageview")
     ? await dailySalt(c.env, c.executionCtx)
     : "";
+  const now = Date.now();
+  const items: MonitorItem[] = [];
   for (const e of parsed.data.events) {
     const ua = e.ua ?? "";
     const bot = await settleBotClass(classifyEvent(e), ua, e.ip, check);
     const visitor = e.type === "pageview" ? await visitorHash(salt, site.siteId, e.ip, ua) : "";
     const fields = eventFields(site.domainAscii, e, source, { bot, visitorHash: visitor });
+    // Page views relayed from the snippet are client-reported: counted, never detected on.
+    if (e.type !== "pageview") {
+      const de = toDetectionEvent(e, source, bot, now);
+      const hits = signatureHits(de);
+      fields.rules = hits.map((h) => h.ruleId).join(",");
+      items.push({ e: de, hits });
+    }
     await writeTraffic(c.env, config, site.siteId, fields);
+  }
+  // Stateful rules, incidents and storage happen in the site's Durable Object,
+  // once per batch, after the response.
+  if (items.length) {
+    const monitor = c.env.SITE_MONITOR.get(c.env.SITE_MONITOR.idFromName(site.siteId));
+    c.executionCtx.waitUntil(
+      monitor.ingest({ orgId: site.orgId, siteId: site.siteId, items }).catch((err: unknown) => {
+        console.error("monitor ingest failed", err instanceof Error ? err.name : "unknown");
+      }),
+    );
   }
   return c.json({ accepted: parsed.data.events.length }, 202);
 });
