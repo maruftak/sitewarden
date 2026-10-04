@@ -49,6 +49,7 @@ async function ownerWithVerifiedSite(page: Page, project: string) {
 
 test("snippet from the Connect page brings the first visit into the dashboard", async ({
   page,
+  browser,
   browserName,
 }, info) => {
   await useOwnIp(page, 4, info.project.name);
@@ -63,7 +64,13 @@ test("snippet from the Connect page brings the first visit into the dashboard", 
   await expectAccessible(page);
 
   // The customer's website, with the snippet pasted in.
-  const site = await page.context().newPage();
+  // A separate visitor with a real-looking screen: headless Linux reports a
+  // 0x0 screen, which the snippet rightly treats as automation.
+  const visitor = await browser.newContext({
+    screen: { width: 1440, height: 900 },
+    viewport: { width: 1280, height: 800 },
+  });
+  const site = await visitor.newPage();
   await site.route(`http://${domain}/**`, (route) =>
     route.fulfill({
       contentType: "text/html",
@@ -90,7 +97,7 @@ test("snippet from the Connect page brings the first visit into the dashboard", 
   );
   await site.goto(`http://${domain}/menu?table=4`);
   await expect.poll(() => beacon, { timeout: 10_000 }).toBe(202);
-  await site.close();
+  await visitor.close();
 
   // The waiting screen notices on its own (polls every 10 s).
   const sections = page.getByRole("navigation", { name: "Website sections" });

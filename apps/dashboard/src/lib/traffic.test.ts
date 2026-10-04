@@ -22,7 +22,8 @@ test("fillSeries zero-fills every bucket and keeps real points", () => {
 describe("formatting", () => {
   test("counts and percentages", () => {
     expect(formatCount(1234)).toBe("1,234");
-    expect(formatCount(12_345)).toBe("12.3K");
+    // ICU builds differ in the suffix's case ("12.3K" on macOS, "12.3k" on Linux).
+    expect(formatCount(12_345)).toMatch(/^12\.3k$/i);
     expect(formatPercent(1, 3)).toBe("33%");
     expect(formatPercent(1, 1000)).toBe("<1%");
     expect(formatPercent(0, 0)).toBe("0%");
