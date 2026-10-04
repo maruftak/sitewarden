@@ -1,0 +1,15 @@
+{
+  "name": "@soc/detections",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint src test",
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage"
+  }
+}
