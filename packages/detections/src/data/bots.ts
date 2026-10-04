@@ -116,3 +116,21 @@ export const AUTOMATION = [
   "crawler",
   "spider",
 ] as const;
+
+/**
+ * Hostname suffixes a search engine's reverse DNS must end with (SPEC §9.1).
+ * Forward DNS must then resolve back to the same IP. Engines without a
+ * published reverse-DNS scheme are absent and stay "claimed".
+ */
+export const CRAWLER_DOMAINS: Readonly<Record<string, readonly string[]>> = {
+  googlebot: ["googlebot.com", "google.com", "googleusercontent.com"],
+  "google-inspectiontool": ["googlebot.com", "google.com"],
+  bingbot: ["search.msn.com"],
+  applebot: ["applebot.apple.com"],
+  yandexbot: ["yandex.ru", "yandex.net", "yandex.com"],
+  baiduspider: ["baidu.com", "baidu.jp"],
+  slurp: ["crawl.yahoo.net"],
+  seznambot: ["seznam.cz"],
+  naverbot: ["naver.com"],
+  petalbot: ["petalsearch.com", "aspiegel.com"],
+};

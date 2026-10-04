@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isPublicIp } from "../src/ip.ts";
+import { isPublicIp, reverseDnsName } from "../src/ip.ts";
 
 test.each(["1.1.1.1", "8.8.8.8", "104.16.0.1", "2606:4700:4700::1111", "2a00:1450:4009:81f::200e"])(
   "public: %s",
@@ -68,4 +68,12 @@ test.each([
   ["1:2:3:4:5:6:1.1.1.1", true],
 ])("IPv6 forms of IPv4 and special ranges: %s -> %s", (ip, expected) => {
   expect(isPublicIp(ip)).toBe(expected);
+});
+
+test("reverse DNS names", () => {
+  expect(reverseDnsName("66.249.66.1")).toBe("1.66.249.66.in-addr.arpa");
+  expect(reverseDnsName("2001:4860:4801:10::1")).toBe(
+    "1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.8.4.0.6.8.4.1.0.0.2.ip6.arpa",
+  );
+  expect(reverseDnsName("not-an-ip")).toBeNull();
 });

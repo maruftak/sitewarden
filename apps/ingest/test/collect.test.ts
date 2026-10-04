@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, test } from "vitest";
 import { resetMemoryLimits } from "../src/lib/limits.ts";
 import { resetSaltMemo, utcDay } from "../src/lib/salt.ts";
-import { beacon, CHROME, makeSite, points, send, testEnv } from "./harness.ts";
+import { beacon, CHROME, makeSite, points, send, testEnv, written } from "./harness.ts";
 
 beforeEach(() => {
   points.length = 0;
@@ -17,21 +17,24 @@ describe("POST /v1/collect", () => {
     expect(res.status).toBe(202);
     expect(res.headers.get("access-control-allow-origin")).toBe(`https://${site.domain}`);
     expect(points).toHaveLength(1);
-    const [p] = points;
-    expect(p?.indexes).toEqual([site.siteId]);
-    expect(p?.blobs.slice(0, 8)).toEqual([
-      "snippet",
-      "pageview",
-      "/menu",
-      "GB",
-      "2856",
-      "human",
-      "desktop",
-      "",
-    ]);
-    expect(p?.blobs[8]).toMatch(/^[0-9a-f]{16}$/);
-    expect(p?.blobs[9]).toBe("www.google.com");
-    expect(p?.doubles[0]).toBe(1);
+    expect(points[0]?.indexes).toEqual([site.siteId]);
+    const [f] = written();
+    expect(f).toMatchObject({
+      source: "snippet",
+      kind: "pageview",
+      path: "/menu",
+      country: "GB",
+      asn: "2856",
+      bot: "human",
+      device: "desktop",
+      statusClass: "",
+      referrer: "www.google.com",
+      method: "GET",
+      botName: "",
+      rules: "",
+      count: 1,
+    });
+    expect(f?.visitor).toMatch(/^[0-9a-f]{16}$/);
   });
 
   test("never stores the query string, the IP or the referrer path", async () => {
@@ -52,7 +55,7 @@ describe("POST /v1/collect", () => {
     const site = await makeSite();
     await beacon(site, { r: `https://www.${site.domain}/home` });
     await beacon(site, { r: "not a url" });
-    expect(points.map((p) => p.blobs[9])).toEqual(["", ""]);
+    expect(written().map((f) => f.referrer)).toEqual(["", ""]);
   });
 
   test("www twin is accepted; Referer is used when Origin is missing", async () => {
@@ -115,7 +118,7 @@ describe("POST /v1/collect", () => {
     const site = await makeSite();
     await beacon(site, { wd: true });
     await beacon(site, { sw: 0, sh: 0 });
-    expect(points.map((p) => p.blobs[5])).toEqual(["automation", "automation"]);
+    expect(written().map((f) => f.bot)).toEqual(["automation", "automation"]);
   });
 
   test("per-IP rate limit answers 429 with Retry-After", async () => {
@@ -149,7 +152,7 @@ describe("POST /v1/collect", () => {
     await beacon(site, {}, ip);
     await beacon(site, { p: "/other" }, ip);
     await beacon(site, {}, { "cf-connecting-ip": "192.0.2.81" });
-    const [a, b, c] = points.map((p) => p.blobs[8]);
+    const [a, b, c] = written().map((f) => f.visitor);
     expect(a).toBe(b);
     expect(c).not.toBe(a);
     const stored = await env.SALTS.getWithMetadata(`salt:${utcDay(Date.now())}`);

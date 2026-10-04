@@ -3,10 +3,12 @@ import { createDb } from "@soc/db";
 import { newId } from "@soc/shared";
 import app from "../src/index.ts";
 import type { Env } from "../src/env.ts";
-import type { TrafficPoint } from "../src/lib/points.ts";
+import { fromDataPoint, type DataPoint, type TrafficFields } from "@soc/shared";
 import { signBody, signingKeyFromSecret } from "../src/lib/signature.ts";
 
-export const points: TrafficPoint[] = [];
+export const points: DataPoint[] = [];
+/** Points as named fields, for readable assertions. */
+export const written = (): TrafficFields[] => points.map(fromDataPoint);
 
 export interface TestSite {
   orgId: string;
@@ -47,7 +49,7 @@ export async function makeSite(
 export function testEnv(overrides: Partial<Env> = {}): Env {
   return {
     ...env,
-    TRAFFIC: { writeDataPoint: (p) => void points.push(p as TrafficPoint) },
+    TRAFFIC: { writeDataPoint: (p) => void points.push(p as DataPoint) },
     ...overrides,
   } as Env;
 }

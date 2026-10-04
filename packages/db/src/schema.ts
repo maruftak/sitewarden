@@ -21,6 +21,7 @@ import {
 import { INCIDENT_STATUSES, ROLES, SEVERITIES } from "@soc/shared";
 
 export * from "./auth-schema.ts";
+export { devTraffic } from "./dev-traffic.ts";
 
 const id = () => text("id").primaryKey();
 const orgId = () => text("org_id").notNull();

@@ -5,13 +5,18 @@
  * workerd's V8 is comparable, and the median keeps CI noise out.
  */
 import { expect, test } from "vitest";
-import { eventPoint } from "../apps/ingest/src/lib/points.ts";
+import { classifyEvent, eventFields } from "../apps/ingest/src/lib/points.ts";
 import {
   signBody,
   signingKeyFromSecret,
   verifySignature,
 } from "../apps/ingest/src/lib/signature.ts";
-import { eventBatchSchema, FREE_TIER, INGEST_LIMITS } from "../packages/shared/src/index.ts";
+import {
+  eventBatchSchema,
+  FREE_TIER,
+  INGEST_LIMITS,
+  toDataPoint,
+} from "../packages/shared/src/index.ts";
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
@@ -38,7 +43,12 @@ async function handle(key: string, ts: string, sig: string, body: string): Promi
   const check = await verifySignature(key, ts, sig, body, Date.now());
   if (!check.ok) throw new Error(check.reason);
   const parsed = eventBatchSchema.parse(JSON.parse(body));
-  return parsed.events.map((e) => eventPoint("site", e, "sdk")).length;
+  return parsed.events.map((e) =>
+    toDataPoint(
+      "site",
+      eventFields("shop.example", e, "sdk", { bot: classifyEvent(e), visitorHash: "" }),
+    ),
+  ).length;
 }
 
 test("a full 100-event batch stays well inside 10 ms of CPU", async () => {

@@ -1,4 +1,7 @@
 export interface Env {
+  ENVIRONMENT: string;
+  DEV_TRAFFIC_MIRROR?: string;
+  DOH_URL?: string;
   DB: D1Database;
   /** Analytics Engine dataset "traffic" (SPEC §7). */
   TRAFFIC: AnalyticsEngineDataset;

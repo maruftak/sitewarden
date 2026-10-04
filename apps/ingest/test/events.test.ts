@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { resetMemoryLimits } from "../src/lib/limits.ts";
-import { makeSite, points, send, signedEvents, testEnv } from "./harness.ts";
+import { makeSite, points, send, signedEvents, testEnv, written } from "./harness.ts";
 
 beforeEach(() => {
   points.length = 0;
@@ -29,26 +29,32 @@ describe("POST /v1/events", () => {
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ accepted: 2 });
     expect(points.map((p) => p.indexes[0])).toEqual([site.siteId, site.siteId]);
-    expect(points[0]?.blobs).toEqual([
-      "sdk",
-      "request",
-      "/wp-login.php",
-      "",
-      "",
-      "automation",
-      "unknown",
-      "4xx",
-      "",
-      "",
-      "POST",
-    ]);
-    expect(points[0]?.doubles).toEqual([1, 12.5, 512, 401]);
-    expect(points[1]?.blobs.slice(1, 5)).toEqual([
-      "auth.login.failure",
-      "/wp-login.php",
-      "NL",
-      "14061",
-    ]);
+    const [req, auth] = written();
+    expect(req).toEqual({
+      source: "sdk",
+      kind: "request",
+      path: "/wp-login.php",
+      country: "",
+      asn: "",
+      bot: "automation",
+      device: "unknown",
+      statusClass: "4xx",
+      visitor: "",
+      referrer: "",
+      method: "POST",
+      botName: "python-requests",
+      rules: "",
+      count: 1,
+      durationMs: 12.5,
+      bytes: 512,
+      status: 401,
+    });
+    expect(auth).toMatchObject({
+      kind: "auth.login.failure",
+      path: "/wp-login.php",
+      country: "NL",
+      asn: "14061",
+    });
     expect(JSON.stringify(points)).not.toContain("203.0.113.9");
   });
 

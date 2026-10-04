@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { classifyBot, deviceClass, isHostingAsn } from "../src/bots.ts";
+import {
+  botName,
+  classifyBot,
+  crawlerDomains,
+  deviceClass,
+  hostInDomains,
+  isHostingAsn,
+} from "../src/bots.ts";
 
 const CHROME =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
@@ -73,4 +80,30 @@ test.each([
   ["python-requests/2.32", "unknown"],
 ])("deviceClass %s -> %s", (ua, expected) => {
   expect(deviceClass(ua)).toBe(expected);
+});
+
+test.each([
+  ["Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", "Googlebot"],
+  ["Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2)", "GPTBot"],
+  ["sqlmap/1.8#stable", "sqlmap"],
+  ["curl/8.5.0", "curl"],
+  ["SomeRandomCrawler/1.0", ""],
+  [CHROME, ""],
+  [null, ""],
+])("botName %s -> %j", (ua, expected) => {
+  expect(botName(ua)).toBe(expected);
+});
+
+test("crawler domains for search engines with reverse DNS", () => {
+  expect(crawlerDomains("Mozilla/5.0 (compatible; Googlebot/2.1)")).toContain("googlebot.com");
+  expect(crawlerDomains("Mozilla/5.0 (compatible; bingbot/2.0)")).toEqual(["search.msn.com"]);
+  expect(crawlerDomains("DuckDuckBot/1.1")).toEqual([]);
+  expect(crawlerDomains(null)).toEqual([]);
+});
+
+test("hostInDomains matches the domain or a subdomain, never a lookalike", () => {
+  expect(hostInDomains("crawl-66-249-66-1.googlebot.com.", ["googlebot.com"])).toBe(true);
+  expect(hostInDomains("googlebot.com", ["googlebot.com"])).toBe(true);
+  expect(hostInDomains("evilgooglebot.com", ["googlebot.com"])).toBe(false);
+  expect(hostInDomains("googlebot.com.evil.net", ["googlebot.com"])).toBe(false);
 });

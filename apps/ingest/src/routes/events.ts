@@ -3,9 +3,13 @@ import { eventBatchSchema, INGEST_LIMITS, PUBLIC_KEY_RE } from "@soc/shared";
 import { clientIp, fail, type IngestEnv } from "../context.ts";
 import { parseJson, readCapped } from "../lib/body.ts";
 import { siteForKey } from "../lib/keys.ts";
+import { ingestConfig } from "../config.ts";
+import { MAX_VERIFICATIONS_PER_INVOCATION, settleBotClass } from "../lib/crawlers.ts";
 import { checkIngestLimits } from "../lib/limits.ts";
-import { eventPoint } from "../lib/points.ts";
+import { classifyEvent, eventFields } from "../lib/points.ts";
+import { dailySalt, visitorHash } from "../lib/salt.ts";
 import { verifySignature } from "../lib/signature.ts";
+import { writeTraffic } from "../lib/write.ts";
 
 const REPLAY_TTL_S = INGEST_LIMITS.hmacMaxSkewMs / 1000;
 const replayUrl = (sig: string) => `https://ingest-cache.internal/replay/${sig}`;
@@ -16,6 +20,7 @@ const replayUrl = (sig: string) => `https://ingest-cache.internal/replay/${sig}`
  * as security events arrives with the detection engine (M3).
  */
 export const eventRoutes = new Hono<IngestEnv>().post("/", async (c) => {
+  const config = ingestConfig(c.env);
   const key = c.req.header("x-site-key") ?? "";
   if (!PUBLIC_KEY_RE.test(key)) return fail(c, 401, "unknown_key");
   const raw = await readCapped(c.req.raw, INGEST_LIMITS.eventsMaxBytes);
@@ -28,14 +33,14 @@ export const eventRoutes = new Hono<IngestEnv>().post("/", async (c) => {
   if (!site?.verified) return fail(c, 401, "unknown_key");
 
   const signature = c.req.header("x-signature");
-  const check = await verifySignature(
+  const signed = await verifySignature(
     site.secretKeyHash,
     c.req.header("x-timestamp"),
     signature,
     raw,
     Date.now(),
   );
-  if (!check.ok) return fail(c, 401, check.reason);
+  if (!signed.ok) return fail(c, 401, signed.reason);
 
   // Best-effort replay guard, per Cloudflare location (ADR 0008).
   const cache = caches.default;
@@ -47,7 +52,22 @@ export const eventRoutes = new Hono<IngestEnv>().post("/", async (c) => {
 
   const parsed = eventBatchSchema.safeParse(parseJson(raw));
   if (!parsed.success) return fail(c, 400, "invalid");
-  for (const e of parsed.data.events)
-    c.env.TRAFFIC.writeDataPoint(eventPoint(site.siteId, e, "sdk"));
+  // The edge connector identifies itself; everything else is an SDK or plugin.
+  const source = c.req.header("x-source") === "edge" ? "edge" : "sdk";
+  const check = {
+    dohUrl: config.dohUrl,
+    ctx: c.executionCtx,
+    budget: { left: MAX_VERIFICATIONS_PER_INVOCATION },
+  };
+  const salt = parsed.data.events.some((e) => e.type === "pageview")
+    ? await dailySalt(c.env, c.executionCtx)
+    : "";
+  for (const e of parsed.data.events) {
+    const ua = e.ua ?? "";
+    const bot = await settleBotClass(classifyEvent(e), ua, e.ip, check);
+    const visitor = e.type === "pageview" ? await visitorHash(salt, site.siteId, e.ip, ua) : "";
+    const fields = eventFields(site.domainAscii, e, source, { bot, visitorHash: visitor });
+    await writeTraffic(c.env, config, site.siteId, fields);
+  }
   return c.json({ accepted: parsed.data.events.length }, 202);
 });
