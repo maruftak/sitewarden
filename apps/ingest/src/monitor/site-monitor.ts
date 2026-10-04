@@ -54,11 +54,19 @@ interface OpenIncident {
   };
   isNew: boolean;
   dirty: boolean;
+  /** Its reputation sighting was counted (a retried flush must not count it twice). */
+  sighted?: boolean;
+  /** Saved, but alerts, auto-block and the AI note haven't run yet. */
+  respond?: { wasNew: boolean };
+  /** Alert state changed in memory but isn't in D1 yet. */
+  alertUnsaved?: boolean;
 }
 
 type EventRow = typeof schema.securityEvents.$inferInsert;
 
 const FLUSH_MS = 60_000;
+/** First retry after a failed flush; doubles up to FLUSH_MS. */
+const RETRY_MS = 2_000;
 const FLUSH_AT = 50;
 const RELOAD_MS = 60_000;
 const GUARD_EVERY_MS = 10 * 60_000;
@@ -86,6 +94,7 @@ export class SiteMonitor extends DurableObject<Env> {
   private site = { domain: "", timezone: "UTC" };
   private channels: { list: Channel[]; at: number } = { list: [], at: 0 };
   private ai = { day: "", n: 0 };
+  private failures = 0;
 
   /** Called by the ingest Worker once per signed batch (never per beacon). */
   async ingest(p: MonitorPayload): Promise<{ matches: number; stored: number }> {
@@ -116,7 +125,7 @@ export class SiteMonitor extends DurableObject<Env> {
     if (this.pending.length || [...this.incidents.values()].some((i) => i.dirty)) {
       await this.ctx.storage.put("pending", this.pending);
       // High and critical alerts can't wait for the minute flush (SPEC §15 M4: within 60 s).
-      if (this.pending.length >= FLUSH_AT || this.urgentAlert()) await this.flush();
+      if (this.pending.length >= FLUSH_AT || this.urgentAlert()) await this.flushOrRetry();
       else await this.schedule();
     }
     return { matches, stored };
@@ -137,7 +146,24 @@ export class SiteMonitor extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
-    await this.flush();
+    await this.flushOrRetry();
+  }
+
+  /**
+   * A failed flush keeps everything it hadn't written (events stay buffered,
+   * incidents stay dirty) and tries again shortly, backing off to a minute.
+   */
+  private async flushOrRetry(): Promise<void> {
+    try {
+      await this.flush();
+      this.failures = 0;
+    } catch (err) {
+      this.failures += 1;
+      // Name only: D1 errors can carry query parameters, which are attacker data.
+      console.error("monitor flush failed", err instanceof Error ? err.name : "unknown");
+      const delay = Math.min(FLUSH_MS, RETRY_MS * 2 ** (this.failures - 1));
+      await this.ctx.storage.setAlarm(Date.now() + delay);
+    }
   }
 
   /** Writes buffered events and changed incidents in one go. */
@@ -145,24 +171,28 @@ export class SiteMonitor extends DurableObject<Env> {
     if (!this.orgId) await this.restore();
     if (!this.orgId) return { events: 0, incidents: 0 };
     const scope = await createDb(this.env).forOrg(this.orgId).forSite(this.siteId);
+    // Events that arrive while this runs are buffered behind these.
     const events = this.pending;
     this.pending = [];
-    await scope.insert(schema.securityEvents, events);
+    try {
+      await scope.insert(schema.securityEvents, events, { ignoreExisting: true });
+    } catch (err) {
+      this.pending = [...events, ...this.pending];
+      throw err;
+    }
+    if (this.pending.length) await this.ctx.storage.put("pending", this.pending);
+    else await this.ctx.storage.delete("pending");
     let rows = events.length;
 
     const db = createDb(this.env);
     const changed = [...this.incidents.values()].filter((i) => i.dirty);
-    const after: {
-      inc: OpenIncident;
-      wasNew: boolean;
-      text: ReturnType<typeof describeIncident>;
-    }[] = [];
     for (const inc of changed) {
       const s = inc.snapshot;
-      if (inc.isNew && s.ip && s.attackerKey === s.ip) {
+      if (inc.isNew && !inc.sighted && s.ip && s.attackerKey === s.ip) {
         const rep = await db.ipReputation.record(s.ip, Object.keys(s.rules));
         s.reputation = rep.score;
         s.otherSites = rep.seenOnSitesCount - 1;
+        inc.sighted = true;
         rows += 1;
       }
       const text = describeIncident(s);
@@ -179,27 +209,40 @@ export class SiteMonitor extends DurableObject<Env> {
         snapshot: s as unknown as Record<string, unknown>,
       };
       if (inc.isNew) {
-        await scope.insert(schema.incidents, {
-          id: inc.id,
-          status: "open",
-          attackerKey: s.attackerKey,
-          firstSeen: inc.firstSeen,
-          ...values,
-        });
+        await scope.insert(
+          schema.incidents,
+          {
+            id: inc.id,
+            status: "open",
+            attackerKey: s.attackerKey,
+            firstSeen: inc.firstSeen,
+            ...values,
+          },
+          { ignoreExisting: true },
+        );
         rows += 3;
       } else {
         await scope.update(schema.incidents, values, eq(schema.incidents.id, inc.id));
         rows += 2;
       }
-      after.push({ inc, wasNew: inc.isNew, text });
+      inc.respond = { wasNew: Boolean(inc.respond?.wasNew) || inc.isNew };
       inc.isNew = false;
       inc.dirty = false;
     }
-    rows += await this.respond(scope, after, now);
+    // Includes incidents saved by an earlier flush whose response failed.
+    const due = [...this.incidents.values()].filter((i) => i.respond);
+    rows += await this.respond(
+      scope,
+      due.map((inc) => ({
+        inc,
+        wasNew: Boolean(inc.respond?.wasNew),
+        text: describeIncident(inc.snapshot),
+      })),
+      now,
+    );
     for (const [key, inc] of this.incidents) {
       if (now - inc.lastSeen > INCIDENT_IDLE_MS) this.incidents.delete(key);
     }
-    await this.ctx.storage.delete("pending");
     await this.reportWrites(rows, now);
     return { events: events.length, incidents: changed.length };
   }
@@ -219,7 +262,8 @@ export class SiteMonitor extends DurableObject<Env> {
     }
     const candidates: AlertCandidate[] = changed.map(({ inc, wasNew, text }) => ({
       id: inc.id,
-      isNew: wasNew,
+      // Already alerted on an earlier, partly failed attempt: not new again.
+      isNew: wasNew && inc.snapshot.notifiedSeverity === undefined,
       severity: text.severity,
       notified: inc.snapshot.notifiedSeverity,
       escalated: Boolean(inc.snapshot.escalatedOnce),
@@ -243,13 +287,18 @@ export class SiteMonitor extends DurableObject<Env> {
         if (!o) continue;
         inc.snapshot.notifiedSeverity = o.notified;
         inc.snapshot.escalatedOnce = o.escalated;
-        await scope.update(
-          schema.incidents,
-          { snapshot: inc.snapshot as unknown as Record<string, unknown> },
-          eq(schema.incidents.id, inc.id),
-        );
-        rows += 2;
+        inc.alertUnsaved = true;
       }
+    }
+    for (const { inc } of changed) {
+      if (!inc.alertUnsaved) continue;
+      await scope.update(
+        schema.incidents,
+        { snapshot: inc.snapshot as unknown as Record<string, unknown> },
+        eq(schema.incidents.id, inc.id),
+      );
+      inc.alertUnsaved = false;
+      rows += 2;
     }
     for (const { inc, wasNew } of changed) {
       if (wasNew) rows += await this.autoBlock(scope, inc, now);
@@ -264,6 +313,7 @@ export class SiteMonitor extends DurableObject<Env> {
         this.ctx.waitUntil(this.aiNote(inc, text));
       }
     }
+    for (const { inc } of changed) inc.respond = undefined;
     return rows;
   }
 

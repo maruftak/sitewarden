@@ -117,3 +117,35 @@ export async function signedEvents(
   );
   return { res, signature, body, timestamp };
 }
+
+/**
+ * Makes the next D1 statement matching `pattern`, run by this Durable Object
+ * instance, fail with an error that may follow a commit (so it isn't retried
+ * in place). Returns whether it has fired.
+ */
+export function failNextQuery(instance: object, pattern: RegExp): () => boolean {
+  let armed = true;
+  const holder = instance as { env: { DB: D1Database } };
+  const real = holder.env.DB;
+  holder.env = {
+    ...holder.env,
+    DB: new Proxy(real, {
+      get(target, prop) {
+        if (prop !== "prepare") {
+          const v: unknown = Reflect.get(target, prop, target);
+          return typeof v === "function" ? (v as () => unknown).bind(target) : v;
+        }
+        return (q: string) => {
+          if (!armed || !pattern.test(q)) return target.prepare(q);
+          armed = false;
+          const fail = async () => {
+            throw new Error("D1_ERROR: Network connection lost.");
+          };
+          const stmt = { bind: () => stmt, run: fail, all: fail, raw: fail, first: fail };
+          return stmt;
+        };
+      },
+    }),
+  };
+  return () => !armed;
+}

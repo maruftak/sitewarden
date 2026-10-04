@@ -7,7 +7,15 @@ import { resetMemoryLimits } from "../src/lib/limits.ts";
 import { signBody, signingKeyFromSecret } from "../src/lib/signature.ts";
 import type { SiteMonitor } from "../src/monitor/site-monitor.ts";
 import { promptFor, sanitizeNote } from "../src/monitor/summary.ts";
-import { makeSite, points, send, signedEvents, testEnv, type TestSite } from "./harness.ts";
+import {
+  failNextQuery,
+  makeSite,
+  points,
+  send,
+  signedEvents,
+  testEnv,
+  type TestSite,
+} from "./harness.ts";
 
 const mail: { to: string; subject: string; text: string }[] = [];
 let realFetch: typeof fetch;
@@ -103,6 +111,26 @@ describe("alerts", () => {
     expect(mail[1]?.text).toContain("This may have worked");
     await signedEvents(site, { events: [{ type: "auth.login.success", ts: Date.now() + 20, ip }] });
     expect(mail).toHaveLength(2);
+  });
+
+  test("a response that fails after sending doesn't send the alert twice", async () => {
+    const site = await makeSite();
+    await channel(site);
+    let fired = () => false;
+    await runInDurableObject(monitor(site), async (instance) => {
+      fired = failNextQuery(instance, /^update "incidents" set "snapshot"/);
+    });
+    await signedEvents(site, { events: [sqli("198.51.100.32")] });
+    expect(fired()).toBe(true);
+    expect(mail).toHaveLength(1);
+    await runDurableObjectAlarm(monitor(site));
+    expect(mail).toHaveLength(1);
+    const [row] = (
+      await env.DB.prepare("SELECT snapshot FROM incidents WHERE site_id = ?")
+        .bind(site.siteId)
+        .all<{ snapshot: string }>()
+    ).results;
+    expect(JSON.parse(row?.snapshot ?? "{}")).toMatchObject({ notifiedSeverity: "high" });
   });
 
   test("medium waits for the digest; quiet hours hold high; unverified channels get nothing", async () => {

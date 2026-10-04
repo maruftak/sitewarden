@@ -18,6 +18,7 @@ import {
   user,
 } from "./schema.ts";
 import { createDevTraffic, type DevTraffic } from "./dev-traffic.ts";
+import { withRetry } from "./retry.ts";
 import { OrgScope, ScopeError } from "./scoped.ts";
 
 export * as schema from "./schema.ts";
@@ -147,7 +148,7 @@ const MAX_RECOVERY_CONTACTS = 20;
 const AUDIT_ROWS_PER_STATEMENT = 14;
 
 export function createDb(env: DbEnv): Database {
-  const db: DrizzleD1Database = drizzle(env.DB);
+  const db: DrizzleD1Database = drizzle(withRetry(env.DB));
   return {
     forOrg: (orgId) => new OrgScope(db, orgId),
     organizations: {
@@ -376,5 +377,5 @@ export function createDb(env: DbEnv): Database {
 
 /** Better Auth database adapter. Lives here so only packages/db touches the raw binding. */
 export function createAuthAdapter(env: DbEnv): ReturnType<typeof drizzleAdapter> {
-  return drizzleAdapter(drizzle(env.DB), { provider: "sqlite", schema: AUTH_SCHEMA });
+  return drizzleAdapter(drizzle(withRetry(env.DB)), { provider: "sqlite", schema: AUTH_SCHEMA });
 }

@@ -7,7 +7,14 @@ import { eq } from "drizzle-orm";
 import { GUARD_SAMPLING } from "../src/monitor/budget-guard.ts";
 import type { SiteMonitor } from "../src/monitor/site-monitor.ts";
 import { resetMemoryLimits } from "../src/lib/limits.ts";
-import { makeSite, points, signedEvents, written, type TestSite } from "./harness.ts";
+import {
+  failNextQuery,
+  makeSite,
+  points,
+  signedEvents,
+  written,
+  type TestSite,
+} from "./harness.ts";
 
 beforeEach(() => {
   points.length = 0;
@@ -259,6 +266,42 @@ describe("resilience", () => {
     expect(await rows("SELECT type FROM security_events WHERE site_id = ?", site.siteId)).toEqual([
       { type: "auth.login.failure" },
     ]);
+  });
+
+  test("a failed flush keeps its work and finishes from the retry alarm", async () => {
+    const site = await makeSite();
+    const stub = monitor(site.siteId);
+    const ip = "198.51.100.91";
+    // The reputation write fails once, so the monitor must come back later.
+    let fired = () => false;
+    await inMonitor(stub, async (instance) => {
+      fired = failNextQuery(instance, /ip_reputation/);
+    });
+    const sqli = { type: "request", ts: Date.now(), ip, path: "/p", query: "id=1' or '1'='1" };
+    const { res } = await signedEvents(site, { events: [sqli] });
+    expect(res.status).toBe(202);
+    expect(fired()).toBe(true);
+    const incidents = () =>
+      rows<{ id: string }>("SELECT id FROM incidents WHERE site_id = ?", site.siteId);
+    expect(await incidents()).toEqual([]);
+    // The event itself was saved before the failure, and isn't saved twice.
+    const events = () =>
+      rows<{ id: string }>("SELECT id FROM security_events WHERE site_id = ?", site.siteId);
+    expect(await events()).toHaveLength(1);
+    await inMonitor(stub, async (_instance, state) => {
+      const at = await state.storage.getAlarm();
+      expect(at).not.toBeNull();
+      expect((at ?? 0) - Date.now()).toBeLessThanOrEqual(2_000);
+    });
+
+    await runDurableObjectAlarm(stub);
+    expect(await incidents()).toHaveLength(1);
+    expect(await events()).toHaveLength(1);
+    const rep = await rows<{ score: number }>(
+      "SELECT score FROM ip_reputation WHERE ip_or_cidr = ?",
+      ip,
+    );
+    expect(rep).toEqual([{ score: 25 }]);
   });
 
   test("a fresh monitor resumes open incidents from D1", async () => {
