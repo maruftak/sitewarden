@@ -30,6 +30,8 @@ jobs:
       - run: pnpm coverage
       - run: pnpm exec vitest run --root scripts
       - run: pnpm --filter @soc/dashboard build
+      - name: Snippet size (< 5 KB gzipped)
+        run: pnpm --filter @soc/snippet build
       - run: pnpm budget
       - run: pnpm audit --audit-level high
 
