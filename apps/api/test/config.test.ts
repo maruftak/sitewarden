@@ -13,6 +13,7 @@ const base = {
   EMAIL_TRANSPORT: "sink",
   EMAIL_FROM: "SOC <no-reply@app.test>",
   MAIL_SINK_URL: "https://mail.test/mail",
+  ENCRYPTION_KEY: "k".repeat(32),
 } as unknown as Env;
 
 const deployed = {
@@ -48,6 +49,8 @@ describe("configuration", () => {
 
   test.each([
     [{ BETTER_AUTH_SECRET: "short" }, "at least 32"],
+    [{ ENCRYPTION_KEY: "short" }, "ENCRYPTION_KEY must be at least 32"],
+    [{ ENCRYPTION_KEY: undefined }, "Invalid"],
     [{ ENVIRONMENT: "dev" }, "Invalid"],
     [{ EMAIL_TRANSPORT: "resend" }, "RESEND_API_KEY is required"],
     [{ MAIL_SINK_URL: undefined }, "MAIL_SINK_URL is required"],

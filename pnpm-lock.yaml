@@ -61,6 +61,9 @@ importers:
       '@soc/net':
         specifier: workspace:*
         version: link:../../packages/net
+      '@soc/notify':
+        specifier: workspace:*
+        version: link:../../packages/notify
       '@soc/shared':
         specifier: workspace:*
         version: link:../../packages/shared

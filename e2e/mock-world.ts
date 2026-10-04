@@ -33,6 +33,13 @@ createServer(async (req, res) => {
       const hit = [...mail].reverse().find((m) => m.to === to);
       return hit ? json(200, hit) : json(404, {});
     }
+    if (req.method === "GET" && url.pathname === "/mail/all") {
+      const to = url.searchParams.get("to");
+      return json(
+        200,
+        mail.filter((m) => m.to === to),
+      );
+    }
     if (req.method === "POST" && url.pathname === "/siteverify") {
       const b = (await body(req)) as { response?: string };
       return json(200, { success: b.response === "pass" });

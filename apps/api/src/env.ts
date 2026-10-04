@@ -24,6 +24,9 @@ export interface Env {
   TRAFFIC_DATASET?: string;
   /** "dev" reads the local D1 mirror (ADR 0009); refused when deployed. */
   TRAFFIC_STORE?: string;
+  /** Seals notification channel configs; the ingest Worker holds the same secret. */
+  ENCRYPTION_KEY: string;
+  TELEGRAM_BOT_TOKEN?: string;
 }
 
 const optional = z.string().min(1).optional();
@@ -51,6 +54,8 @@ const configSchema = z
       .regex(/^[a-z][a-z0-9_]{0,62}$/)
       .default("soc_traffic"),
     TRAFFIC_STORE: z.enum(["ae", "dev"]).optional(),
+    ENCRYPTION_KEY: z.string().min(32, "ENCRYPTION_KEY must be at least 32 characters"),
+    TELEGRAM_BOT_TOKEN: optional,
   })
   .superRefine((c, ctx) => {
     const deployed = c.ENVIRONMENT === "staging" || c.ENVIRONMENT === "production";

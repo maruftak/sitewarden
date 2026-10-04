@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { describe, expect, test } from "vitest";
 import { createDb, schema } from "@soc/db";
 import { newId } from "@soc/shared";
-import { call, me, owner, signIn, sql } from "./harness.ts";
+import { call, me, owner, signIn, sql, sqlAll } from "./harness.ts";
 
 type Owner = Awaited<ReturnType<typeof owner>>;
 
@@ -316,7 +316,92 @@ describe("logins", () => {
   });
 });
 
+describe("indicator export", () => {
+  test("CSV and JSON list the attacker's indicators; spreadsheet formulas stay text", async () => {
+    const o = await owner();
+    const siteId = await addSite(o);
+    const id = await seedIncident(o, siteId, { ip: "203.0.113.77" });
+    const scope = await createDb(env).forOrg(o.orgId).forSite(siteId);
+    await scope.insert(schema.securityEvents, {
+      id: newId(Date.now() - 5_000),
+      ts: Date.now() - 5_000,
+      source: "sdk",
+      type: "request",
+      severity: "high",
+      ip: "203.0.113.77",
+      asn: 64500,
+      userAgent: '=HYPERLINK("https://evil.example")',
+      path: "/admin",
+      ruleIds: ["WEB-005"],
+      incidentId: id,
+    });
+    const base = `/api/orgs/${o.orgId}/sites/${siteId}/incidents/${id}/iocs`;
+
+    const csv = await call(base, { jar: o.jar });
+    expect(csv.status).toBe(200);
+    expect(csv.headers.get("content-type")).toBe("text/csv; charset=utf-8");
+    expect(csv.headers.get("content-disposition")).toBe(
+      `attachment; filename="incident-${id.slice(0, 8)}-iocs.csv"`,
+    );
+    const text = await csv.text();
+    const lines = text.trim().split("\r\n");
+    expect(lines[0]).toBe('"type","value","first_seen","last_seen","count","rules","incident_id"');
+    expect(lines[1]).toMatch(/^"ip","203\.0\.113\.77",/);
+    expect(text).toContain('"asn","AS64500"');
+    expect(text).toContain('"user_agent","\'=HYPERLINK(""https://evil.example"")"');
+    expect(text).toContain('"path","/admin"');
+    // A path counts only from events where a rule fired: one of the two /login hits.
+    expect(text).toMatch(/"path","\/login","[^"]+","[^"]+","1","AUTH-002"/);
+    expect(text).not.toContain("198.51.100.1");
+
+    const json = await call(`${base}?format=json`, { jar: o.jar });
+    const body = (await json.json()) as {
+      incident: { id: string };
+      indicators: { type: string; value: string; count: number }[];
+    };
+    expect(body.incident.id).toBe(id);
+    expect(body.indicators[0]).toMatchObject({ type: "ip", value: "203.0.113.77" });
+
+    expect((await call(`${base}?format=xml`, { jar: o.jar })).status).toBe(400);
+    const audit = await sqlAll<{ action: string }>(
+      "SELECT action FROM audit_log WHERE org_id = ? AND action = 'incident.export'",
+      o.orgId,
+    );
+    expect(audit).toHaveLength(2);
+  });
+
+  test("unknown incidents are 404", async () => {
+    const o = await owner();
+    const siteId = await addSite(o);
+    const res = await call(`/api/orgs/${o.orgId}/sites/${siteId}/incidents/${newId()}/iocs`, {
+      jar: o.jar,
+    });
+    expect(res.status).toBe(404);
+  });
+});
+
 describe("allow and block lists", () => {
+  test("you can't block the network you're using", async () => {
+    const o = await owner();
+    const siteId = await addSite(o);
+    const base = `/api/orgs/${o.orgId}/sites/${siteId}/lists`;
+    const add = (body: unknown) =>
+      call(base, {
+        jar: o.jar,
+        csrf: o.csrf,
+        body,
+        headers: { "cf-connecting-ip": "198.51.100.200" },
+      });
+    const own = await add({ kind: "block", match: "ip", value: "198.51.100.200" });
+    expect(own.status).toBe(409);
+    expect(((await own.json()) as { code: string }).code).toBe("self_block");
+    expect((await add({ kind: "block", match: "cidr", value: "198.51.100.0/24" })).status).toBe(
+      409,
+    );
+    expect((await add({ kind: "allow", match: "ip", value: "198.51.100.200" })).status).toBe(201);
+    expect((await add({ kind: "block", match: "ip", value: "198.51.100.201" })).status).toBe(201);
+  });
+
   test("validated values, expiry, removal, audit", async () => {
     const o = await owner();
     const siteId = await addSite(o);

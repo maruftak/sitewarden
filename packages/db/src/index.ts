@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
 import { drizzle, type DrizzleD1Database } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -104,6 +104,10 @@ export interface Database {
     replaceBackupCodes(userId: string, codeHashes: string[]): Promise<void>;
     /** Marks one unused code as used. True only for the single caller that consumed it. */
     consumeBackupCode(userId: string, codeHash: string): Promise<boolean>;
+    /** Emails for the given users (team pages). At most 200 ids. */
+    emailsFor(userIds: string[]): Promise<Map<string, string>>;
+    /** User agents of the user's other sessions created since `since` (new-device notices). */
+    recentUserAgents(userId: string, exceptSessionId: string, since: number): Promise<string[]>;
     /** Other owners of the user's orgs, deduplicated. Empty when the user is the only owner. */
     otherOwnerEmails(userId: string): Promise<string[]>;
     /**
@@ -144,7 +148,9 @@ const REPUTATION_WINDOW_MS = 7 * 86_400_000;
 const REPUTATION_PER_SIGHTING = 25;
 /** Owners notified on account recovery. Bounds email use and per-invocation subrequests. */
 const MAX_RECOVERY_CONTACTS = 20;
-/** D1 allows 100 bound parameters per statement; an audit row binds 7. */
+/** D1 allows 100 bound parameters per statement. */
+const IDS_PER_STATEMENT = 90;
+/** An audit row binds 7. */
 const AUDIT_ROWS_PER_STATEMENT = 14;
 
 export function createDb(env: DbEnv): Database {
@@ -236,6 +242,33 @@ export function createDb(env: DbEnv): Database {
           )
           .run();
         return res.meta.changes === 1;
+      },
+      async emailsFor(userIds) {
+        const ids = [...new Set(userIds)].slice(0, MAX_MEMBERSHIPS);
+        const chunks: string[][] = [];
+        for (let i = 0; i < ids.length; i += IDS_PER_STATEMENT) {
+          chunks.push(ids.slice(i, i + IDS_PER_STATEMENT));
+        }
+        const results = await Promise.all(
+          chunks.map((chunk) =>
+            db.select({ id: user.id, email: user.email }).from(user).where(inArray(user.id, chunk)),
+          ),
+        );
+        return new Map(results.flat().map((r) => [r.id, r.email]));
+      },
+      async recentUserAgents(userId, exceptSessionId, since) {
+        const rows = await db
+          .select({ ua: session.userAgent })
+          .from(session)
+          .where(
+            and(
+              eq(session.userId, userId),
+              ne(session.id, exceptSessionId),
+              gte(session.createdAt, new Date(since)),
+            ),
+          )
+          .limit(50);
+        return rows.map((r) => r.ua ?? "");
       },
       async otherOwnerEmails(userId) {
         const mine = alias(memberships, "mine");

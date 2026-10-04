@@ -3,14 +3,53 @@ import { captcha } from "better-auth/plugins";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { passkey } from "@better-auth/passkey";
-import { createAuthAdapter } from "@soc/db";
-import { newId, PRODUCT_SLUG } from "@soc/shared";
+import { createAuthAdapter, createDb } from "@soc/db";
+import { deviceLabel, newId, PRODUCT_SLUG } from "@soc/shared";
 import type { Config, Env } from "./env.ts";
 import { sendMail } from "./lib/mail.ts";
 
 const DAY_S = 86_400;
 export const SESSION_IDLE_S = 7 * DAY_S;
 export const SESSION_ABSOLUTE_MS = 30 * DAY_S * 1000;
+/** A browser and system not used to sign in for this long counts as new. */
+const KNOWN_DEVICE_MS = 90 * DAY_S * 1000;
+
+interface NewSession {
+  id: string;
+  userId: string;
+  userAgent?: string | null;
+  ipAddress?: string | null;
+}
+
+/**
+ * Tells the user about a sign-in from a browser and system they haven't used
+ * lately (SPEC §12). Their very first sign-in has nothing to compare against.
+ * Never blocks or fails a sign-in.
+ */
+async function newDeviceNotice(env: Env, config: Config, s: NewSession): Promise<void> {
+  try {
+    const db = createDb(env);
+    const others = await db.users.recentUserAgents(s.userId, s.id, Date.now() - KNOWN_DEVICE_MS);
+    const label = deviceLabel(s.userAgent);
+    if (others.length === 0 || others.some((ua) => deviceLabel(ua) === label)) return;
+    const email = (await db.users.emailsFor([s.userId])).get(s.userId);
+    if (!email) return;
+    const when = new Date().toISOString().slice(0, 16).replace("T", " ");
+    await sendMail(config, {
+      to: email,
+      subject: `New sign-in from ${label}`,
+      text: [
+        `Your ${PRODUCT_SLUG} account was signed in from ${label} at ${when} UTC${s.ipAddress ? ` (IP address ${s.ipAddress})` : ""}.`,
+        "",
+        "If this was you, there's nothing to do.",
+        "",
+        `If it wasn't, sign in at ${config.APP_ORIGIN} and open Account security: sign out of other sessions and add a passkey.`,
+      ].join("\n"),
+    });
+  } catch {
+    console.error("new device notice failed");
+  }
+}
 const MAGIC_LINK_TTL_S = 10 * 60;
 const PASSKEY_SIGN_IN = "/passkey/verify-authentication";
 
@@ -154,6 +193,7 @@ function buildAuth(env: Env, config: Config) {
               },
             };
           },
+          after: async (session) => newDeviceNotice(env, config, session),
         },
       },
     },

@@ -17,4 +17,5 @@ exec pnpm exec wrangler dev --port 8787 --ip 127.0.0.1 --persist-to "$STATE" --s
   --var GOOGLE_CLIENT_ID:e2e-google-client \
   --var GOOGLE_CLIENT_SECRET:e2e-google-secret \
   --var GITHUB_CLIENT_ID:e2e-github-client \
-  --var GITHUB_CLIENT_SECRET:e2e-github-secret
+  --var GITHUB_CLIENT_SECRET:e2e-github-secret \
+  --var ENCRYPTION_KEY:e2e-encryption-key-e2e-encryption-key-0123
