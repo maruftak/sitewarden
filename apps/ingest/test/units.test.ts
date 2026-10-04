@@ -1,0 +1,91 @@
+import { describe, expect, test } from "vitest";
+import { constantTimeEqual } from "../src/lib/crypto.ts";
+import {
+  checkIngestLimits,
+  IP_LIMIT,
+  KEY_LIMIT,
+  memoryLimit,
+  resetMemoryLimits,
+} from "../src/lib/limits.ts";
+import { eventPoint, pathOnly, referrerHost, statusClass } from "../src/lib/points.ts";
+import { verifySignature } from "../src/lib/signature.ts";
+import { testEnv } from "./harness.ts";
+
+describe("in-isolate fallback limiter", () => {
+  test("sliding window", () => {
+    resetMemoryLimits();
+    expect([1, 2, 3].map(() => memoryLimit("k", 2, 1000, 0))).toEqual([true, true, false]);
+    expect(memoryLimit("k", 2, 1000, 1001)).toBe(true);
+  });
+
+  test("forgets the oldest key past 5,000 tracked keys", () => {
+    resetMemoryLimits();
+    expect(memoryLimit("first", 1, 60_000, 0)).toBe(true);
+    expect(memoryLimit("first", 1, 60_000, 0)).toBe(false);
+    for (let i = 0; i < 5_000; i++) memoryLimit(`k${i}`, 1, 60_000, 0);
+    expect(memoryLimit("first", 1, 60_000, 0)).toBe(true);
+  });
+
+  test("used when no binding is configured: IP first, then key", async () => {
+    resetMemoryLimits();
+    const e = testEnv({ LIMIT_IP: undefined, LIMIT_KEY: undefined });
+    for (let i = 0; i < IP_LIMIT.limit; i++)
+      expect(await checkIngestLimits(e, "ip1", "pk")).toBe(0);
+    expect(await checkIngestLimits(e, "ip1", "pk")).toBe(10);
+    resetMemoryLimits();
+    for (let i = 0; i < KEY_LIMIT.limit; i++) await checkIngestLimits(e, `ip-${i}`, "pk2");
+    expect(await checkIngestLimits(e, "fresh-ip", "pk2")).toBe(60);
+  });
+});
+
+describe("point helpers", () => {
+  test.each([
+    ["/a?b=1", "/a"],
+    ["/a#frag", "/a"],
+    ["", "/"],
+    [undefined, "/"],
+    ["?only=query", "/"],
+  ])("pathOnly(%j) -> %s", (input, out) => expect(pathOnly(input)).toBe(out));
+
+  test("statusClass", () => {
+    expect(statusClass(503)).toBe("5xx");
+    expect(statusClass(undefined)).toBe("");
+  });
+
+  test("referrerHost", () => {
+    expect(referrerHost(undefined, "a.example")).toBe("");
+    expect(referrerHost("https://a.example/x", "a.example")).toBe("");
+    expect(referrerHost("https://news.example/x", "a.example")).toBe("news.example");
+  });
+
+  test("events without optional fields", () => {
+    const p = eventPoint("site", { type: "app.error", ts: 1, ip: "x" }, "sdk");
+    expect(p.blobs).toEqual([
+      "sdk",
+      "app.error",
+      "/",
+      "",
+      "",
+      "automation",
+      "unknown",
+      "",
+      "",
+      "",
+      "",
+    ]);
+    expect(p.doubles).toEqual([1, 0, 0, 0]);
+  });
+});
+
+test("constantTimeEqual", () => {
+  expect(constantTimeEqual("abc", "abc")).toBe(true);
+  expect(constantTimeEqual("abc", "abd")).toBe(false);
+  expect(constantTimeEqual("abc", "ab")).toBe(false);
+});
+
+test("signature check rejects a non-numeric timestamp", async () => {
+  expect(await verifySignature("k", "12ab", "a".repeat(64), "", Date.now())).toEqual({
+    ok: false,
+    reason: "stale",
+  });
+});

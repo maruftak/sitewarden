@@ -12,6 +12,8 @@
     "coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@soc/db": "workspace:*",
+    "@soc/detections": "workspace:*",
     "@soc/shared": "workspace:*",
     "hono": "4.13.12"
   },

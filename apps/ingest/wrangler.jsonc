@@ -6,4 +6,21 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "soc-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../packages/db/migrations",
+    },
+  ],
+  "analytics_engine_datasets": [{ "binding": "TRAFFIC", "dataset": "soc_traffic" }],
+  // Daily visitor-hash salts; one write per day.
+  "kv_namespaces": [{ "binding": "SALTS", "id": "00000000000000000000000000000000" }],
+  // Workers Rate Limiting. Free-plan availability unconfirmed (ADR 0008): if a
+  // deploy refuses these, delete them and the in-isolate fallback takes over.
+  "ratelimits": [
+    { "name": "LIMIT_IP", "namespace_id": "1001", "simple": { "limit": 30, "period": 10 } },
+    { "name": "LIMIT_KEY", "namespace_id": "1002", "simple": { "limit": 600, "period": 60 } },
+  ],
 }

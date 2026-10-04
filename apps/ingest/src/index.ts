@@ -1,8 +1,11 @@
 import { Hono, type ErrorHandler } from "hono";
 import { securityHeaders } from "@soc/shared";
+import type { IngestEnv } from "./context.ts";
+import { collectRoutes } from "./routes/collect.ts";
+import { eventRoutes } from "./routes/events.ts";
 
-/** Served at in.{{DOMAIN}}. Collector endpoints arrive in M2 (SPEC §8). */
-const app = new Hono();
+/** Served at in.{{DOMAIN}} (SPEC §8). Bodies are attacker-controlled: never logged. */
+const app = new Hono<IngestEnv>();
 
 app.use("*", async (c, next) => {
   await next();
@@ -10,6 +13,8 @@ app.use("*", async (c, next) => {
 });
 
 app.get("/health", (c) => c.json({ ok: true }));
+app.route("/v1/collect", collectRoutes);
+app.route("/v1/events", eventRoutes);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 
