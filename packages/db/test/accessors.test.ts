@@ -306,3 +306,22 @@ test("groupCount groups inside the scope only", async () => {
   );
   expect(summed.find((r) => r.type === "auth.login.failure")?.n).toBe(2500);
 });
+
+test("invitations.byTokenHash finds only well-formed, existing tokens", async () => {
+  const orgId = await db().organizations.create("Invites", newId());
+  const hash = "c".repeat(64);
+  const { schema } = await import("../src/index.ts");
+  await db()
+    .forOrg(orgId)
+    .insert(schema.invitations, {
+      id: newId(),
+      email: "x@example.com",
+      role: "viewer",
+      tokenHash: hash,
+      invitedBy: newId(),
+      expiresAt: Date.now() + 1000,
+    });
+  expect(await db().invitations.byTokenHash(hash)).toMatchObject({ orgId, role: "viewer" });
+  expect(await db().invitations.byTokenHash("d".repeat(64))).toBeNull();
+  expect(await db().invitations.byTokenHash("' OR 1=1 --")).toBeNull();
+});

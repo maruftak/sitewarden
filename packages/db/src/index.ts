@@ -8,6 +8,7 @@ import {
   AUTH_SCHEMA,
   auditLog,
   backupCodes,
+  invitations,
   ipReputation,
   memberships,
   organizations,
@@ -41,6 +42,7 @@ export type Organization = typeof organizations.$inferSelect;
 export type IpReputation = typeof ipReputation.$inferSelect;
 export type Site = typeof sites.$inferSelect;
 export type Incident = typeof incidents.$inferSelect;
+export type Invitation = typeof invitations.$inferSelect;
 export type SecurityEvent = typeof securityEvents.$inferSelect;
 
 export interface UserMembership {
@@ -109,6 +111,10 @@ export interface Database {
      * Returns how many orgs were written to.
      */
     auditAccountEvent(userId: string, event: AccountEvent): Promise<number>;
+  };
+  /** Invitation lookup by its (hashed) token: the token selects the tenant. */
+  invitations: {
+    byTokenHash(tokenHash: string): Promise<Invitation | null>;
   };
   /** Key lookup for the ingest Worker. The key itself selects the tenant. */
   ingest: {
@@ -276,6 +282,17 @@ export function createDb(env: DbEnv): Database {
       },
     },
     devTraffic: createDevTraffic(db),
+    invitations: {
+      async byTokenHash(tokenHash) {
+        if (!/^[0-9a-f]{64}$/.test(tokenHash)) return null;
+        const [row] = await db
+          .select()
+          .from(invitations)
+          .where(eq(invitations.tokenHash, tokenHash))
+          .limit(1);
+        return row ?? null;
+      },
+    },
     ingest: {
       async siteByPublicKey(publicKey) {
         const [row] = await db

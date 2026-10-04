@@ -164,12 +164,45 @@ export const notificationChannels = sqliteTable(
     type: text("type", {
       enum: ["email", "telegram", "discord", "slack", "webhook"],
     }).notNull(),
-    /** AES-GCM ciphertext; key lives in a Worker secret (SPEC §7). */
+    /** Shown in the dashboard ("Ops email", "#alerts"). */
+    name: text("name").notNull().default(""),
+    /**
+     * AES-GCM ciphertext; key in a Worker secret; the org and channel ids are
+     * authenticated data, so a ciphertext only decrypts in its own row (SPEC §7).
+     */
     configEncrypted: text("config_encrypted").notNull(),
+    /** Instant alerts at or above this severity; medium below it goes to the daily digest (SPEC §11). */
+    minSeverity: text("min_severity", { enum: SEVERITIES }).notNull().default("high"),
+    digest: integer("digest", { mode: "boolean" }).notNull().default(true),
+    /** Quiet hours in minutes after local midnight; critical still goes through. */
+    quietStart: integer("quiet_start"),
+    quietEnd: integer("quiet_end"),
+    timezone: text("timezone").notNull().default("UTC"),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    /** SHA-256 of the pending verification code, and its expiry. */
+    verifyCodeHash: text("verify_code_hash"),
+    verifyExpiresAt: integer("verify_expires_at"),
     verifiedAt: integer("verified_at"),
     createdAt: createdAt(),
   },
   (t) => [index("notification_channels_org").on(t.orgId)],
+);
+
+/** Member invitations (SPEC §10 Settings: team). The token is shown once by email and stored hashed. */
+export const invitations = sqliteTable(
+  "invitations",
+  {
+    id: id(),
+    orgId: orgId(),
+    email: text("email").notNull(),
+    role: text("role", { enum: ROLES }).notNull(),
+    tokenHash: text("token_hash").notNull(),
+    invitedBy: text("invited_by").notNull(),
+    expiresAt: ts("expires_at"),
+    acceptedAt: integer("accepted_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("invitations_org").on(t.orgId), uniqueIndex("invitations_token").on(t.tokenHash)],
 );
 
 export const notifications = sqliteTable(
@@ -180,7 +213,8 @@ export const notifications = sqliteTable(
     incidentId: text("incident_id").notNull(),
     channelId: text("channel_id").notNull(),
     sentAt: ts("sent_at"),
-    status: text("status", { enum: ["sent", "failed", "suppressed"] }).notNull(),
+    /** queued: waiting for the daily digest; suppressed: quiet hours or the hourly cap. */
+    status: text("status", { enum: ["sent", "failed", "suppressed", "queued"] }).notNull(),
   },
   (t) => [index("notifications_org_incident").on(t.orgId, t.incidentId)],
 );
@@ -306,6 +340,7 @@ export const ORG_TABLES = {
   scanResults,
   rollupsHourly,
   auditLog,
+  invitations,
 } as const;
 
 /** Tables reachable through forOrg().forSite(). */
