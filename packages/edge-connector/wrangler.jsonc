@@ -1,0 +1,21 @@
+{
+  // Edge connector: deploy this Worker on YOUR Cloudflare account in front of
+  // your site (SPEC §6 Method 3). Set SECRET_KEY with `wrangler secret put`,
+  // add a route for your domain, and choose "Fail open" for that route.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "soc-edge-connector",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": { "bindings": [{ "name": "BUFFER", "class_name": "EventBuffer" }] },
+  // Free plan requires SQLite-backed Durable Objects.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EventBuffer"] }],
+  "vars": {
+    "INGEST_URL": "https://in.example.com",
+    "SITE_KEY": "pk_live_000000000000000000000000",
+    // Comma-separated login pages, sent promptly and counted as logins.
+    "LOGIN_PATHS": "/wp-login.php,/login,/signin,/admin,/user/login",
+    // How often routine traffic is sent (minutes).
+    "FLUSH_MINUTES": "5",
+  },
+}

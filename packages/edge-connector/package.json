@@ -1,0 +1,23 @@
+{
+  "name": "@soc/edge-connector",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "lint": "eslint src test",
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@soc/detections": "workspace:*",
+    "@soc/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "0.22.0",
+    "@cloudflare/workers-types": "5.20260930.2",
+    "wrangler": "4.145.0"
+  }
+}

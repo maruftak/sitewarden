@@ -1,0 +1,159 @@
+import { INGEST_LIMITS, type ServerEvent } from "@soc/shared";
+import { hmacHex, sha256Hex } from "./crypto.ts";
+
+export interface ClientOptions {
+  siteKey: string;
+  secretKey: string;
+  /** Ingest base URL, e.g. https://in.example.com */
+  endpoint: string;
+  flushIntervalMs?: number;
+  maxBatch?: number;
+  maxQueue?: number;
+  fetch?: typeof fetch;
+  /** Called with delivery problems. Never throws into your app. */
+  onError?: (err: Error) => void;
+}
+
+export interface ClientStats {
+  queued: number;
+  sent: number;
+  dropped: number;
+  failed: number;
+}
+
+const DEFAULTS = { flushIntervalMs: 5_000, maxBatch: 50, maxQueue: 1_000 };
+
+/**
+ * Batches events and posts them signed (SPEC §6 Method 4): every 5 seconds or
+ * 50 events, with a bounded queue so an outage never grows the customer's
+ * memory. Oldest events are dropped first, and counted.
+ */
+export class IngestClient {
+  private queue: ServerEvent[] = [];
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private inFlight: Promise<void> | null = null;
+  private signingKey: Promise<string>;
+  private readonly opts: Required<Omit<ClientOptions, "onError">> & Pick<ClientOptions, "onError">;
+  readonly stats: ClientStats = { queued: 0, sent: 0, dropped: 0, failed: 0 };
+
+  constructor(options: ClientOptions) {
+    if (!/^pk_live_[0-9a-f]{24}$/.test(options.siteKey))
+      throw new Error("siteKey must be a pk_live_ key");
+    if (!options.secretKey?.startsWith("sk_live_"))
+      throw new Error("secretKey must be an sk_live_ key");
+    const endpoint = new URL(options.endpoint);
+    if (
+      endpoint.protocol !== "https:" &&
+      endpoint.hostname !== "127.0.0.1" &&
+      endpoint.hostname !== "localhost"
+    )
+      throw new Error("endpoint must use https");
+    this.opts = {
+      ...DEFAULTS,
+      fetch: globalThis.fetch.bind(globalThis),
+      ...options,
+      maxBatch: Math.min(options.maxBatch ?? DEFAULTS.maxBatch, INGEST_LIMITS.eventsMaxCount),
+      endpoint: endpoint.origin,
+    };
+    this.signingKey = sha256Hex(options.secretKey);
+  }
+
+  /** The key used for signatures and identifier hashes (SHA-256 of the secret). */
+  key(): Promise<string> {
+    return this.signingKey;
+  }
+
+  push(event: ServerEvent): void {
+    if (this.queue.length >= this.opts.maxQueue) {
+      this.queue.shift();
+      this.stats.dropped += 1;
+    }
+    this.queue.push(event);
+    this.stats.queued = this.queue.length;
+    if (this.queue.length >= this.opts.maxBatch) void this.flush();
+    else this.startTimer();
+  }
+
+  private startTimer(): void {
+    if (this.timer) return;
+    this.timer = setInterval(() => void this.flush(), this.opts.flushIntervalMs);
+    // Never keep the customer's process alive just for us.
+    (this.timer as { unref?: () => void }).unref?.();
+  }
+
+  /** Sends everything queued. Safe to call at any time; one send at a time. */
+  async flush(): Promise<void> {
+    while (this.inFlight) await this.inFlight;
+    if (this.queue.length === 0) {
+      if (this.timer) clearInterval(this.timer);
+      this.timer = null;
+      return;
+    }
+    this.inFlight = this.sendSome().finally(() => (this.inFlight = null));
+    await this.inFlight;
+    if (this.queue.length >= this.opts.maxBatch) await this.flush();
+  }
+
+  private async sendSome(): Promise<void> {
+    const batch = this.queue.splice(0, this.opts.maxBatch);
+    this.stats.queued = this.queue.length;
+    const body = JSON.stringify({ events: batch });
+    const timestamp = String(Date.now());
+    try {
+      const signature = await hmacHex(await this.signingKey, `${timestamp}.${body}`);
+      const res = await this.opts.fetch(`${this.opts.endpoint}/v1/events`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-site-key": this.opts.siteKey,
+          "x-timestamp": timestamp,
+          "x-signature": signature,
+        },
+        body,
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (res.ok) {
+        this.stats.sent += batch.length;
+        return;
+      }
+      if (res.status >= 500 || res.status === 429) throw new Error(`ingest busy (${res.status})`);
+      // 4xx: wrong key, bad signature or bad data. Retrying won't help.
+      this.stats.dropped += batch.length;
+      this.report(
+        new Error(`ingest rejected the batch (${res.status}); check siteKey and secretKey`),
+      );
+    } catch (err) {
+      this.stats.failed += 1;
+      this.requeue(batch);
+      this.report(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
+  /** Puts a failed batch back at the front, within the queue bound. */
+  private requeue(batch: ServerEvent[]): void {
+    const room = this.opts.maxQueue - this.queue.length;
+    if (room <= 0) {
+      this.stats.dropped += batch.length;
+      return;
+    }
+    const keep = batch.slice(-room);
+    this.stats.dropped += batch.length - keep.length;
+    this.queue.unshift(...keep);
+    this.stats.queued = this.queue.length;
+  }
+
+  private report(err: Error): void {
+    try {
+      this.opts.onError?.(err);
+    } catch {
+      // A broken error handler must not break the app either.
+    }
+  }
+
+  /** Flushes and stops the timer (call on shutdown). */
+  async close(): Promise<void> {
+    await this.flush();
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+}

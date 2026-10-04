@@ -249,6 +249,25 @@ importers:
 
   packages/detections: {}
 
+  packages/edge-connector:
+    dependencies:
+      '@soc/detections':
+        specifier: workspace:*
+        version: link:../detections
+      '@soc/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@cloudflare/vitest-pool-workers':
+        specifier: 0.22.0
+        version: 0.22.0(@cloudflare/workers-types@5.20260930.2)(@types/node@22.15.17)(@vitest/runner@4.1.11)(@vitest/snapshot@4.1.11)(vitest@4.1.11)
+      '@cloudflare/workers-types':
+        specifier: 5.20260930.2
+        version: 5.20260930.2
+      wrangler:
+        specifier: 4.145.0
+        version: 4.145.0(@cloudflare/workers-types@5.20260930.2)(@types/node@22.15.17)
+
   packages/net:
     dependencies:
       '@soc/shared':
@@ -261,6 +280,12 @@ importers:
       '@cloudflare/workers-types':
         specifier: 5.20260930.2
         version: 5.20260930.2
+
+  packages/sdk-node:
+    dependencies:
+      '@soc/shared':
+        specifier: workspace:*
+        version: link:../shared
 
   packages/shared:
     dependencies:

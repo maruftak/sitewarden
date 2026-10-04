@@ -31,7 +31,10 @@ const INGEST = __INGEST_URL__.replace(/\/v1\/collect$/, "");
 
 function SnippetStep({ publicKey, builder }: { publicKey: string; builder: Builder }) {
   const src = `${window.location.origin}${__SNIPPET_PATH__}`;
-  const tag = `<script async src="${src}" integrity="${__SNIPPET_SRI__}" crossorigin="anonymous" data-site="${publicKey}"></script>`;
+  // With the connector in front, beacons go to the site's own domain and are
+  // relayed in its batches (ADR 0004 §3).
+  const endpoint = builder === "cloudflare" ? ' data-endpoint="/_soc/collect"' : "";
+  const tag = `<script async src="${src}" integrity="${__SNIPPET_SRI__}" crossorigin="anonymous" data-site="${publicKey}"${endpoint}></script>`;
   return (
     <section className="flex flex-col gap-3" aria-labelledby="snippet-heading">
       <h3 id="snippet-heading" className="font-semibold">
