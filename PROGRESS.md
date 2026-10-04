@@ -10,7 +10,8 @@ Agent-maintained milestone log. See SPEC.md Section 17.
 | M0 Foundations              | Done (2026-10-03)                  | See below          |
 | M1 Accounts, orgs and sites | Done (2026-10-03)                  | See below          |
 | MVP Step 0: M1 hardening    | Done, awaiting review (2026-10-03) | See below          |
-| MVP Step 1                  | Not started                        |                    |
+| MVP Step 1: ingest core     | Done, awaiting review (2026-10-04) | See below          |
+| MVP Step 2                  | Not started                        |                    |
 | M2 Ingest and first data    | Not started                        |                    |
 
 ## Working values
@@ -140,8 +141,50 @@ Agent-maintained milestone log. See SPEC.md Section 17.
 3. **10 ms CPU** per request for HMAC + Zod + decoding on 100-event batches: benchmark in M2.
 4. **Global write-budget guard** must be a Durable Object counter, not KV (1,000 KV writes/day).
 
-## Next: MVP Step 1 (not started; waiting for review)
+## MVP Step 1: ingest core (first part of M2) — done, awaiting review
 
-## Then: M2 Ingest and first data
+Scope was written by the agent at the owner's request ("u do it") and approved ("go").
+
+- **`POST /v1/collect`** (browser snippet): public key + Origin/Referer must match the site's verified domain or `www.` twin; 2 KB cap; unverified/unknown keys 401; CORS preflight; one Analytics Engine point per page view.
+- **`POST /v1/events`** (SDKs): `X-Site-Key` + HMAC-SHA256 signature over `timestamp.body`, 5-minute window, per-location replay guard, 256 KB / 100 events, one point per event.
+- **Enrichment:** country and ASN from `request.cf`, hosting-ASN flag, device class, daily-salted visitor hash (salt in KV, expires after 48 h).
+- **Bot classification:** new `packages/detections` (human, claimed search engine, AI crawler, SEO tool, monitoring, scanner, automation).
+- **Rate limits:** Workers Rate Limiting binding (30/10 s per IP, 600/min per key) with an in-isolate fallback.
+- **`packages/shared`:** Zod wire schemas (unknown fields stripped, strings truncated, no body/cookie/header fields) and query redaction.
+- **`packages/snippet`:** cookieless, storage-free, SPA-aware, never throws; **586 B gzipped**; size checked in tests and CI.
+- **CPU:** full 100-event batch **0.68 ms** median (`scripts/ingest-cpu.test.ts`).
+- ADR 0008.
+
+### Suite results (local, 2026-10-04)
+
+| Suite                         | Result                              |
+| ----------------------------- | ----------------------------------- |
+| ingest                        | 42 passed; lines 99%, branches 94%  |
+| detections                    | 31 passed; lines 100%, branches 97% |
+| snippet                       | 8 passed; 586 B gzipped             |
+| shared / db                   | 41 / 97 passed                      |
+| scripts (budget, ESLint, CPU) | 16 passed                           |
+| api / net / jobs / dashboard  | unchanged, passing                  |
+| lint, typecheck, format       | clean                               |
+
+### Deviations
+
+- Signing key is `SHA-256(sk)` (the stored hash), because the raw secret is never stored (ADR 0008 §1).
+- Replay protection is per Cloudflare location until the M3 per-site Durable Object (ADR 0008 §2).
+- Server auth/admin events are counted in Analytics Engine only; D1 security events arrive with M3.
+- The snippet's default endpoint is set at build time (`INGEST_URL`), since `{{DOMAIN}}` is not chosen; `data-endpoint` overrides it.
+
+### Known issues
+
+- Workers Rate Limiting binding: Free-plan availability not confirmed in the docs. Check on the first staging deploy (ADR 0008 §4).
+- `s.js` is built but not yet hosted; Pages hosting comes with the dashboard pages in Step 2.
+- KV namespace and Analytics Engine dataset ids are placeholders, like the D1 id.
+- No E2E for ingest yet: Step 2's "waiting for first event" screen is the natural E2E.
+
+## Next: MVP Step 2 (not started; waiting for review)
+
+Node SDK (Express, Fastify, Next.js), edge connector with "Deploy to Cloudflare", IP database for SDK events, search-engine DNS verification, `s.js` on Pages, dashboard overview, Live, Visitors, Bots and "waiting for first event".
+
+## Then: rest of M2 Ingest and first data
 
 Ingest Worker (`/v1/collect`, `/v1/events`), key auth, HMAC and replay checks, enrichment, bot classification, Analytics Engine; browser snippet served from Pages; edge connector with customer-side Durable Object buffering (ADR 0004); Node SDK; dashboard overview, Live, Visitors and Bots. Plan will be posted before code.
