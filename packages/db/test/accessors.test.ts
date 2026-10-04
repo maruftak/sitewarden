@@ -254,3 +254,55 @@ test("ipReputation.record counts sightings, merges categories and restarts after
     categories: ["scan"],
   });
 });
+
+test("groupCount groups inside the scope only", async () => {
+  const { schema } = await import("../src/index.ts");
+  const { sql } = await import("drizzle-orm");
+  const mk = async () => {
+    const orgId = await db().organizations.create("G", newId());
+    const siteId = newId();
+    await env.DB.prepare(
+      "INSERT INTO sites (id, org_id, domain_ascii, domain_display, public_key, secret_key_hash, verify_token) VALUES (?, ?, ?, ?, ?, 'h', 't')",
+    )
+      .bind(
+        siteId,
+        orgId,
+        `${siteId}.example`,
+        `${siteId}.example`,
+        `pk_live_${siteId.replace(/-/g, "").slice(-24)}`,
+      )
+      .run();
+    return db().forOrg(orgId).forSite(siteId);
+  };
+  const a = await mk();
+  const b = await mk();
+  const ev = (ts: number, type: string) => ({
+    id: newId(),
+    ts,
+    source: "sdk" as const,
+    type,
+    severity: "low" as const,
+    ip: "x",
+  });
+  await a.insert(schema.securityEvents, [
+    ev(1000, "auth.login.failure"),
+    ev(1500, "auth.login.failure"),
+    ev(5000, "auth.login.success"),
+  ]);
+  await b.insert(schema.securityEvents, [ev(1000, "auth.login.failure")]);
+  const bucket = sql<number>`cast(${schema.securityEvents.ts} / 4000 as integer) * 4000`;
+  const rows = await a.groupCount(schema.securityEvents, {
+    t: bucket,
+    type: schema.securityEvents.type,
+  });
+  expect(rows.sort((x, y) => Number(x.t) - Number(y.t))).toEqual([
+    { t: 0, type: "auth.login.failure", n: 2 },
+    { t: 4000, type: "auth.login.success", n: 1 },
+  ]);
+  const summed = await a.groupCount(
+    schema.securityEvents,
+    { type: schema.securityEvents.type },
+    { sum: schema.securityEvents.ts, limit: 5 },
+  );
+  expect(summed.find((r) => r.type === "auth.login.failure")?.n).toBe(2500);
+});

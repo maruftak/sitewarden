@@ -96,6 +96,26 @@ abstract class BaseScope<TBase extends OrgTable> {
     return rows[0] ?? null;
   }
 
+  /**
+   * Counts rows grouped by the given keys, inside the scope. Keys are columns
+   * or SQL expressions built by the caller from fixed columns and numbers.
+   */
+  async groupCount<T extends TBase, K extends string>(
+    table: T,
+    keys: Record<K, SQL | AnySQLiteColumn>,
+    opts: { where?: SQL; limit?: number; sum?: AnySQLiteColumn } = {},
+  ): Promise<(Record<K, unknown> & { n: number })[]> {
+    const groups = Object.values(keys) as (SQL | AnySQLiteColumn)[];
+    const n = opts.sum ? sql<number>`coalesce(sum(${opts.sum}), 0)` : count();
+    const rows = await this.db
+      .select({ ...(keys as Record<string, SQL | AnySQLiteColumn>), n })
+      .from(table as SQLiteTable)
+      .where(this.where(table, opts.where))
+      .groupBy(...groups)
+      .limit(clampLimit(opts.limit ?? MAX_LIMIT));
+    return rows as (Record<K, unknown> & { n: number })[];
+  }
+
   async count<T extends TBase>(table: T, where?: SQL): Promise<number> {
     const rows = await this.db
       .select({ n: count() })

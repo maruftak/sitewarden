@@ -55,6 +55,9 @@ importers:
       '@soc/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@soc/detections':
+        specifier: workspace:*
+        version: link:../../packages/detections
       '@soc/net':
         specifier: workspace:*
         version: link:../../packages/net

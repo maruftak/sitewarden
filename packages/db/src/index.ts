@@ -3,6 +3,7 @@ import { drizzle, type DrizzleD1Database } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { idSchema, newId, type Id, type Role } from "@soc/shared";
+import type { incidents, securityEvents } from "./schema.ts";
 import {
   AUTH_SCHEMA,
   auditLog,
@@ -39,6 +40,8 @@ export interface DbEnv {
 export type Organization = typeof organizations.$inferSelect;
 export type IpReputation = typeof ipReputation.$inferSelect;
 export type Site = typeof sites.$inferSelect;
+export type Incident = typeof incidents.$inferSelect;
+export type SecurityEvent = typeof securityEvents.$inferSelect;
 
 export interface UserMembership {
   orgId: string;
