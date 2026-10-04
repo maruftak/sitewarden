@@ -12,7 +12,8 @@ Agent-maintained milestone log. See SPEC.md Section 17.
 | MVP Step 0: M1 hardening    | Done, awaiting review (2026-10-03) | See below          |
 | MVP Step 1: ingest core     | Done, awaiting review (2026-10-04) | See below          |
 | MVP Step 2: M2 complete     | Done (2026-10-04)                  | See below          |
-| M3 Detection and incidents  | Not started                        |                    |
+| M3 Detection and incidents  | Done (2026-10-04)                  | See below          |
+| M4 Alerts and response      | Not started                        |                    |
 | M2 Ingest and first data    | Not started                        |                    |
 
 ## Working values
@@ -201,6 +202,23 @@ Owner asked to "just complete the application" (2026-10-04): milestones now run 
 - SDK events have country only when the customer's site is behind Cloudflare (`CF-IPCountry`); no IP database (D1 write limits).
 - Onboarding E2E now checks the Expert details on the Settings tab (the site page became sections).
 - "Deploy to Cloudflare" button waits for a public repository; manual steps shown meanwhile.
+
+## M3 Detection and incidents — done
+
+- **Engine (`packages/detections`):** decoding pipeline, all 30 v1.0 rules (signature, threshold, sequence, anomaly), incident scoring, generated titles and summaries, allow/block-list matching. 255 tests; every signature rule has positive and negative fixtures; lines 99%.
+- **Site monitor (ingest Durable Object):** one call per signed batch; allowlist suppression, per-site rule overrides, sliding windows, incident correlation, buffered D1 writes at most once a minute; per-site quota with sampling; global write-budget guard; IP reputation across sites without site identity.
+- **Storage:** `security_events` rebuilt `WITHOUT ROWID` (1 written row per insert and per delete instead of 3); `incidents.snapshot` so open incidents survive restarts.
+- **API:** org queue by risk, per-site incidents and detail, acknowledge/resolve, "not an attack" with optional allowlisting, attacker profile, logins report, allow/block lists, rule tuning. All covered by the route-registry isolation tests.
+- **Dashboard:** Incidents (org and site), incident detail (what happened, did it work, what to do, techniques in kill-chain order, raw events in Expert), attacker profile, Logins, Protection (lists and rules), "All good / N things need attention" on the overview, incident counts on the sites list.
+- **E2E:** an attack sent with our own Node SDK becomes incidents in the dashboard; XSS in the user agent renders as inert text in Expert raw events.
+- **Budget:** model updated (no beacons on Durable Objects, retention deletes counted): D1 36%, DO 33.6%, all under 60%.
+- ADR 0010.
+
+### Deviations
+
+- Detections branch coverage gate 80% (lines/statements/functions 95%).
+- AUTH-007 flags any login from Tor or hosting networks (account roles aren't known).
+- RATE-002 only for server-connected sites until M5 rollups.
 
 ## M2 acceptance check
 

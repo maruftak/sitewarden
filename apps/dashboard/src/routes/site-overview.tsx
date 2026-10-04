@@ -4,6 +4,7 @@ import type { TrafficRange } from "@soc/shared";
 import { countryName, flag, formatCount, formatPercent, timeAgo } from "../lib/format.ts";
 import { useMode } from "../lib/prefs.ts";
 import { useCanManage, useSite } from "../lib/site.ts";
+import { useSiteIncidents } from "../lib/security.ts";
 import { fillSeries, useBreakdown, useOverview, useTrafficStatus } from "../lib/traffic.ts";
 import { Banner } from "../ui/Banner.tsx";
 import { BarList, StatTile, TimeSeriesChart } from "../ui/charts.tsx";
@@ -39,6 +40,45 @@ function WaitingForFirstEvent({ orgId, siteId }: { orgId: string; siteId: string
           Connect your website
         </Link>
       </Panel>
+    </div>
+  );
+}
+
+/** "Is my website OK right now?" answered first (SPEC §10). */
+function Health({ orgId, siteId, sampling }: { orgId: string; siteId: string; sampling: boolean }) {
+  const incidents = useSiteIncidents(orgId, siteId);
+  if (!incidents.data) return null;
+  const open = incidents.data;
+  const worst = open.some((i) => i.severity === "critical" || i.possibleSuccess)
+    ? "alert"
+    : "attention";
+  return (
+    <div className="flex flex-col gap-3">
+      {open.length === 0 ? (
+        <Banner tone="ok" title="All good">
+          No open incidents on this website.
+        </Banner>
+      ) : (
+        <Banner
+          tone={worst}
+          title={`${open.length} ${open.length === 1 ? "thing needs" : "things need"} attention`}
+        >
+          <Link
+            to="/o/$orgId/sites/$siteId/incidents"
+            params={{ orgId, siteId }}
+            className="underline underline-offset-4"
+          >
+            {open[0]?.title}
+          </Link>
+          {open.length > 1 ? ` and ${open.length - 1} more` : ""}
+        </Banner>
+      )}
+      {sampling ? (
+        <Banner tone="info" title="Sampling active today">
+          This site reached today's limit of stored security events. We keep counting everything and
+          store a sample; incidents are unaffected.
+        </Banner>
+      ) : null}
     </div>
   );
 }
@@ -88,7 +128,7 @@ function Stats({ orgId, siteId, timeZone }: { orgId: string; siteId: string; tim
           label="Attack attempts"
           value={formatCount(s.attacks)}
           tone={s.attacks > 0 ? "attention" : undefined}
-          hint={s.attacks > 0 ? "See Incidents for details" : "None seen"}
+          hint={s.attacks > 0 ? "Details on the Incidents tab" : "None seen"}
         />
       </div>
       <Panel>
@@ -197,5 +237,10 @@ export function SiteOverviewPage() {
   if (status.isPending) return <Loading />;
   if (status.isError) return <ApiErrorView error={status.error} />;
   if (!status.data.lastEventAt) return <WaitingForFirstEvent orgId={orgId} siteId={siteId} />;
-  return <Stats orgId={orgId} siteId={siteId} timeZone={site.data.timezone} />;
+  return (
+    <div className="flex flex-col gap-6">
+      <Health orgId={orgId} siteId={siteId} sampling={Boolean(site.data.sampling)} />
+      <Stats orgId={orgId} siteId={siteId} timeZone={site.data.timezone} />
+    </div>
+  );
 }

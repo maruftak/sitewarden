@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
+import * as OTPAuth from "otpauth";
 
 export const MOCK = "http://127.0.0.1:8025";
 
@@ -94,4 +95,48 @@ export async function useOwnIp(page: Page, spec: number, project: string): Promi
   await page.setExtraHTTPHeaders({
     "cf-connecting-ip": `198.51.100.${spec * 10 + (PROJECT_OCTET[project] ?? 9)}`,
   });
+}
+
+export interface VerifiedSite {
+  domain: string;
+  orgId: string;
+  siteId: string;
+  publicKey: string;
+  secretKey: string;
+}
+
+/** Signs up, secures the account with TOTP, adds a site and verifies it by DNS. */
+export async function ownerWithVerifiedSite(
+  page: Page,
+  project: string,
+  tag = "first",
+): Promise<VerifiedSite> {
+  const email = `${tag}-${project}-${Date.now()}@example.com`;
+  const domain = `${tag}-${project}-${Date.now()}.example.com`;
+  await magicLink(page, email);
+  await skipPasskeyPrompt(page);
+  await page.getByLabel("Organisation name").fill(`${tag} Ltd`);
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await page.getByRole("button", { name: "Set up an authenticator app" }).click();
+  const secret = (await page.locator("code").first().textContent())?.trim() ?? "";
+  const totp = new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secret) });
+  await page.getByLabel("Enter the 6-digit code it shows").fill(totp.generate());
+  await page.getByRole("button", { name: "Turn on two-factor" }).click();
+  await readBackupCodes(page);
+  await page.getByRole("button", { name: "I've saved them, continue" }).click();
+  await page.getByRole("link", { name: "Add a website" }).first().click();
+  await page.getByLabel("Website address").fill(domain);
+  await page.getByRole("button", { name: "Add website" }).click();
+  const secretKey = (await page.locator("code").first().textContent())?.trim() ?? "";
+  await page.getByLabel("I've saved the secret key somewhere safe").check();
+  await page.getByRole("button", { name: "Continue" }).click();
+  const txt = (await page.locator("code").first().textContent())?.trim() ?? "";
+  await page.request.post(`${MOCK}/zones`, { data: { name: domain, records: { TXT: [txt] } } });
+  await page.getByRole("button", { name: "Check now" }).click();
+  await expect(page.getByRole("heading", { name: "Waiting for the first visit" })).toBeVisible();
+  const [, orgId = "", siteId = ""] =
+    new URL(page.url()).pathname.match(/^\/o\/([^/]+)\/sites\/([^/]+)/) ?? [];
+  const res = await page.request.get(`/api/orgs/${orgId}/sites/${siteId}`);
+  const { site } = (await res.json()) as { site: { publicKey: string } };
+  return { domain, orgId, siteId, publicKey: site.publicKey, secretKey };
 }
