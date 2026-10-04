@@ -5,6 +5,7 @@
  * critical path. If anything here fails, the visitor still gets the page.
  */
 import type { ServerEvent } from "@soc/shared";
+import { shouldBlock } from "./blocklist.ts";
 import type { EventBuffer } from "./buffer.ts";
 import { geo, requestEvent, type CfInfo } from "./events.ts";
 
@@ -16,6 +17,8 @@ export interface Env {
   SECRET_KEY: string;
   LOGIN_PATHS?: string;
   FLUSH_MINUTES?: string;
+  /** "on" refuses requests from blocked sources with a 403 (allow entries win). */
+  BLOCK_MODE?: string;
   BUFFER: DurableObjectNamespace<EventBuffer>;
 }
 
@@ -84,6 +87,24 @@ async function beacon(request: Request, env: Env, ctx: ExecutionContext): Promis
   return new Response(null, { status: 202 });
 }
 
+function blocked(request: Request, env: Env, ctx: ExecutionContext): boolean {
+  try {
+    const cf = request.cf as CfInfo | undefined;
+    return shouldBlock(
+      { ingestUrl: env.INGEST_URL, siteKey: env.SITE_KEY, secretKey: env.SECRET_KEY },
+      ctx,
+      {
+        ip: request.headers.get("cf-connecting-ip") ?? undefined,
+        asn: typeof cf?.asn === "number" ? cf.asn : undefined,
+        country: typeof cf?.country === "string" ? cf.country : undefined,
+        ua: request.headers.get("user-agent") ?? undefined,
+      },
+    );
+  } catch {
+    return false;
+  }
+}
+
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
@@ -95,6 +116,18 @@ export default {
       }
     }
     const start = Date.now();
+    if (env.BLOCK_MODE === "on" && blocked(request, env, ctx)) {
+      const refused = new Response("Access denied.", {
+        status: 403,
+        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+      });
+      try {
+        enqueue(env, ctx, requestEvent(request, refused, start));
+      } catch {
+        // Monitoring must never break the site.
+      }
+      return refused;
+    }
     const response = await fetch(request);
     try {
       enqueue(env, ctx, requestEvent(request, response, start));

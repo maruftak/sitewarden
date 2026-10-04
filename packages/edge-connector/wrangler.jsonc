@@ -17,5 +17,7 @@
     "LOGIN_PATHS": "/wp-login.php,/login,/signin,/admin,/user/login",
     // How often routine traffic is sent (minutes).
     "FLUSH_MINUTES": "5",
+    // "on" answers requests from blocked sources with 403 (lists refresh every minute; fails open).
+    "BLOCK_MODE": "off",
   },
 }
