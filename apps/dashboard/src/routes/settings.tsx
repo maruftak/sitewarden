@@ -21,6 +21,7 @@ import {
   type Role,
 } from "../lib/settings.ts";
 import { useCanManage } from "../lib/site.ts";
+import { GeneralSection } from "./settings-general.tsx";
 import { Banner } from "../ui/Banner.tsx";
 import { Button } from "../ui/Button.tsx";
 import { CopyField } from "../ui/CopyField.tsx";
@@ -90,7 +91,8 @@ export function SettingsPage() {
   const session = useSession();
   const canManage = useCanManage(orgId);
   const orgName = session.data?.memberships.find((m) => m.orgId === orgId)?.orgName;
-  const [tab, setTab] = useState<"alerts" | "team">("alerts");
+  const [tab, setTab] = useState<"alerts" | "team" | "general">("alerts");
+  const owner = session.data?.memberships.find((m) => m.orgId === orgId)?.role === "owner";
   return (
     <div className="animate-rise flex flex-col gap-8">
       <Link
@@ -111,6 +113,11 @@ export function SettingsPage() {
           tabs={[
             { id: "alerts", label: "Alerts", content: <AlertsSection orgId={orgId} /> },
             { id: "team", label: "Team", content: <TeamSection orgId={orgId} /> },
+            {
+              id: "general",
+              label: "Workspace",
+              content: <GeneralSection orgId={orgId} owner={owner} />,
+            },
           ]}
         />
       ) : (

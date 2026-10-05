@@ -104,6 +104,15 @@ export function SitesPage() {
               Incidents{open.length ? ` (${open.length})` : ""}
             </Link>
           ) : null}
+          {list.length > 0 ? (
+            <Link
+              to="/o/$orgId/reports"
+              params={{ orgId }}
+              className="inline-flex min-h-11 items-center rounded-lg px-4 font-medium ring-1 ring-rule-strong hover:ring-ink-faint"
+            >
+              Reports
+            </Link>
+          ) : null}
           <Link
             to="/o/$orgId/settings"
             params={{ orgId }}

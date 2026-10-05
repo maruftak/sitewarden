@@ -29,7 +29,9 @@ describe("organisations", () => {
   test("members can read their org; malformed ids are 404", async () => {
     const o = await owner("Readable");
     const res = await call(`/api/orgs/${o.orgId}`, { jar: o.jar });
-    expect(await res.json()).toEqual({ org: { id: o.orgId, name: "Readable", role: "owner" } });
+    expect(await res.json()).toEqual({
+      org: { id: o.orgId, name: "Readable", role: "owner", weeklyReport: true },
+    });
     expect((await call("/api/orgs/not-an-id", { jar: o.jar })).status).toBe(404);
   });
 

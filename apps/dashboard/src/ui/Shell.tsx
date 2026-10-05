@@ -74,6 +74,14 @@ export function Shell({ children }: { children: ReactNode }) {
               ]}
             />
             {session.data ? (
+              <Link
+                to="/account"
+                className="rounded-md px-2 py-1 text-sm text-ink-soft hover:text-ink"
+              >
+                Account
+              </Link>
+            ) : null}
+            {session.data ? (
               <button
                 type="button"
                 onClick={signOut}

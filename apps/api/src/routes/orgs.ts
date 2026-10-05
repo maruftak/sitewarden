@@ -39,7 +39,14 @@ export const orgRoutes = new Hono<AppEnv>()
   .use("/:orgId", requireOrg)
   .get("/:orgId", async (c) => {
     const org = await c.var.db.organizations.get(c.var.org.id);
-    return c.json({ org: { id: c.var.org.id, name: org?.name ?? "", role: c.var.org.role } });
+    return c.json({
+      org: {
+        id: c.var.org.id,
+        name: org?.name ?? "",
+        role: c.var.org.role,
+        weeklyReport: org?.weeklyReport ?? true,
+      },
+    });
   })
   .get("/:orgId/audit", requireRole("owner"), async (c) => {
     const rows = await c.var.org.scope.select(schema.auditLog, {
