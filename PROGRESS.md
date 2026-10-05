@@ -4,18 +4,18 @@ Agent-maintained milestone log. See SPEC.md Section 17.
 
 ## Status
 
-| Milestone                   | State                              | Notes              |
-| --------------------------- | ---------------------------------- | ------------------ |
-| Setup                       | Done (2026-10-03)                  | Repo, SPEC.md, git |
-| M0 Foundations              | Done (2026-10-03)                  | See below          |
-| M1 Accounts, orgs and sites | Done (2026-10-03)                  | See below          |
-| MVP Step 0: M1 hardening    | Done, awaiting review (2026-10-03) | See below          |
-| MVP Step 1: ingest core     | Done, awaiting review (2026-10-04) | See below          |
-| MVP Step 2: M2 complete     | Done (2026-10-04)                  | See below          |
-| M3 Detection and incidents  | Done (2026-10-04)                  | See below          |
-| M4 Alerts and response      | Done (2026-10-05)                  | See below          |
-| M5 Uptime, scans, reports   | Done (2026-10-05)                  | See below          |
-| M6 Launch                   | Not started                        |                    |
+| Milestone                   | State                                          | Notes              |
+| --------------------------- | ---------------------------------------------- | ------------------ |
+| Setup                       | Done (2026-10-03)                              | Repo, SPEC.md, git |
+| M0 Foundations              | Done (2026-10-03)                              | See below          |
+| M1 Accounts, orgs and sites | Done (2026-10-03)                              | See below          |
+| MVP Step 0: M1 hardening    | Done, awaiting review (2026-10-03)             | See below          |
+| MVP Step 1: ingest core     | Done, awaiting review (2026-10-04)             | See below          |
+| MVP Step 2: M2 complete     | Done (2026-10-04)                              | See below          |
+| M3 Detection and incidents  | Done (2026-10-04)                              | See below          |
+| M4 Alerts and response      | Done (2026-10-05)                              | See below          |
+| M5 Uptime, scans, reports   | Done (2026-10-05)                              | See below          |
+| M6 Launch                   | Done (2026-10-05); launch waits on owner items | See below          |
 
 ## Working values
 
@@ -254,10 +254,43 @@ Owner asked to "just complete the application" (2026-10-04): milestones now run 
 - Bot list refresh is the Tor exit list only; crawlers are verified by DNS (ADR 0009).
 - Local runs keep no response-time history (Analytics Engine only).
 
+## M6 Launch — done; launch waits on owner items
+
+- **Marketing site** (`apps/site`, ADR 0013): static Astro on its own Pages project, 50 pages from typed data files: home, 5 features, 9 integrations, 4 use cases, 2 comparisons, 5 free tools, learn and glossary, guides, docs, blog, pricing, security, disclosure, about, status, 404, and six legal drafts. Canonicals, JSON-LD, sitemap, robots.txt, security.txt, Open Graph images rendered at build time, IndexNow on production deploys. Strict CSP without inline scripts.
+- **Free tools API** (`/api/tools/*`): security headers, certificate, email security, AI-crawler rules, user-agent lookup. Turnstile, 30 an hour per address, the SSRF guard, CORS for the marketing origin only. Checks shared with the weekly scan through the new `@soc/scanner` package.
+- **CI gates:** Semgrep, ZAP baseline on both sites and Lighthouse CI, on top of gitleaks and `pnpm audit`. pnpm refuses brand-new releases, exotic sub-dependencies and trust downgrades.
+- **Deploy:** staging and production Wrangler environments, `deploy.yml` (staging after green CI on main, production on `v*` tags, off until `DEPLOY_ENABLED`), `docs/deploy.md`.
+- **Security review:** `SECURITY-REVIEW.md`: ASVS L2 by chapter with evidence, fixes made during the build, accepted risks, and the pentest checklist. Fixed on the way: the API's last-resort error handler logged part of each error message, which can quote request data; it now logs the error name only.
+- **E2E:** home page (heading, canonical, JSON-LD, axe), the user-agent tool against the local API, the draft banner on legal pages, the 404 page.
+
+### Suite results (local, 2026-10-05)
+
+- Unit and integration: 1,132 tests in 14 packages, every coverage gate met.
+- Format, lint and typecheck clean (`astro check`: 0 errors).
+- Semgrep: no findings in code. ZAP baseline (marketing site): 0 failures, 62 rules passed, 4 accepted warnings. Lighthouse: 100 in all four categories on nine templates.
+- E2E: 61 passed across the four browser projects; 11 skipped by design (visual captures run only with `SCREENS=1`, and the passkey test needs Chromium's virtual authenticator).
+
+### Deviations
+
+- Legal pages are drafts behind a banner until a solicitor reviews them.
+- The pentest, the staging detection validation and the k6 latency check need staging (owner items).
+- The product name and domain are placeholders (`soc-platform.pages.dev`).
+
+### Owner items before launch
+
+1. **Name and domain:** choose the product name and domain; replace the placeholders in `apps/site/src/data/site.ts`, `SITE_URL` and `PUBLIC_APP_ORIGIN`.
+2. **Cloudflare:** create the account and resources per `docs/deploy.md` (D1 in the EU jurisdiction, KV, Analytics Engine, Pages projects, routes); replace the `REPLACE_WITH_*` ids; set the Worker secrets; create the GitHub environments; then set `DEPLOY_ENABLED=true`.
+3. **Third-party accounts:** Google and GitHub OAuth apps, Resend with the domain verified, a Telegram bot, Turnstile keys.
+4. **Legal:** solicitor review of the six legal pages, and ICO registration (data protection fee).
+5. **Gate A:** connect the staging copies of MenuBangla and LetsGoTürkiye, run `docs/detection-validation.md` (25 of 30 rules or more), then two weeks of real traffic.
+6. **Security and load:** the manual pentest (`SECURITY-REVIEW.md` §6) and the k6 check on staging.
+7. **First deploy:** confirm the GraphQL usage field names, turn on D1 Time Travel with a weekly encrypted export, and submit the sitemap to Google and Bing.
+8. **2026-10-12:** raise `minimumReleaseAge` to 10080 in `pnpm-workspace.yaml`.
+
 ## M2 acceptance check
 
 - Snippet, edge connector and Node SDK each deliver events locally: snippet in E2E, connector and SDK in contract/integration tests against the real signature check and schema. Staging delivery waits for a Cloudflare account.
 - Ingest CPU: 0.68 ms for a full batch. Snippet: 1.0 KB raw, ~0.6 KB gzipped, checked in CI.
-- k6 p95 < 50 ms locally: not run (k6 isn't installed here); the Workers handlers do no blocking work. Track in M6 launch hardening.
+- k6 p95 < 50 ms locally: not run (k6 isn't installed here); the Workers handlers do no blocking work. Moved to the staging checks in `docs/deploy.md` (M6).
 
 Ingest Worker (`/v1/collect`, `/v1/events`), key auth, HMAC and replay checks, enrichment, bot classification, Analytics Engine; browser snippet served from Pages; edge connector with customer-side Durable Object buffering (ADR 0004); Node SDK; dashboard overview, Live, Visitors and Bots. Plan will be posted before code.
