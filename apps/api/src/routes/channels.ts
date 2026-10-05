@@ -137,6 +137,7 @@ async function sendControl(
     await deliver(config, alert, {
       mail: mailConfig(c.var.config),
       telegramToken: c.var.config.TELEGRAM_BOT_TOKEN,
+      telegramApi: c.var.config.TELEGRAM_API_URL,
       dohUrl: c.var.config.DOH_URL,
     });
     return true;

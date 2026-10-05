@@ -1,8 +1,9 @@
 /**
- * M4 acceptance: an owner adds an email channel, confirms it with the code it
- * received, and an attack sent with our Node SDK produces exactly one alert
- * email within 60 seconds. The owner then blocks the attacker from the
- * incident and can undo it.
+ * M4 acceptance: an owner adds an email and a Telegram channel, confirms each
+ * with the code it received, and a Critical incident (attacks, then a login
+ * that may have worked, sent with our Node SDK) reaches both within 60
+ * seconds, once each. The owner then blocks the attacker from the incident
+ * and can undo it.
  */
 import { expect, test, type Page } from "@playwright/test";
 import { createMonitor } from "../../packages/sdk-node/src/index.ts";
@@ -20,27 +21,48 @@ async function mailTo(page: Page, to: string): Promise<Mail[]> {
   return (await res.json()) as Mail[];
 }
 
-test("an attack emails the owner once, within a minute", async ({ page }, info) => {
+async function telegramTo(page: Page, chatId: string): Promise<{ text: string }[]> {
+  const res = await page.request.get(`${MOCK}/telegram/messages?chat_id=${chatId}`);
+  return (await res.json()) as { text: string }[];
+}
+
+test("a critical incident reaches email and Telegram once, within a minute", async ({
+  page,
+}, info) => {
   test.slow();
   await useOwnIp(page, 6, info.project.name);
   const site = await ownerWithVerifiedSite(page, info.project.name, "alerts");
   const inbox = `alerts-${info.project.name}-${Date.now()}@example.com`;
+  const chatId = String(400_000 + Math.floor(Math.random() * 100_000));
 
   await page.goto(`/o/${site.orgId}`);
   await page.getByRole("link", { name: "Alerts and team" }).click();
   await expect(page.getByRole("heading", { name: "No alerts set up yet" })).toBeVisible();
   await expectAccessible(page);
+
+  // Email: the code arrives in the inbox.
   await page.getByLabel("Email address").fill(inbox);
   await page.getByRole("button", { name: "Send a code" }).click();
-  const codeField = page.getByLabel("Code");
-  await expect(codeField).toBeVisible();
-  const code = (await lastMail(page, inbox)).subject.match(/(\d{6})$/)?.[1] ?? "";
-  expect(code).toMatch(/^\d{6}$/);
-  await codeField.fill(code);
+  await expect(page.getByLabel("Code")).toBeVisible();
+  const emailCode = (await lastMail(page, inbox)).subject.match(/(\d{6})$/)?.[1] ?? "";
+  await page.getByLabel("Code").fill(emailCode);
   await page.getByRole("button", { name: "Confirm" }).click();
-  await expect(page.getByRole("button", { name: /Send a test/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Send a test to ${inbox}` })).toBeVisible();
+
+  // Telegram: the code arrives in the chat.
+  await page.getByLabel("Where").selectOption("telegram");
+  await page.getByLabel("Telegram chat id").fill(chatId);
+  await page.getByRole("button", { name: "Send a code" }).click();
+  await expect(page.getByLabel("Code")).toBeVisible();
+  const [codeMessage] = await telegramTo(page, chatId);
+  const tgCode = codeMessage?.text.match(/Your code is (\d{6})\./)?.[1] ?? "";
+  expect(tgCode).toMatch(/^\d{6}$/);
+  await page.getByLabel("Code").fill(tgCode);
+  await page.getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByRole("button", { name: `Send a test to chat ${chatId}` })).toBeVisible();
   await expectAccessible(page);
 
+  // Attacks from one address, then a login from it that may have worked.
   const monitor = createMonitor({
     siteKey: site.publicKey,
     secretKey: site.secretKey,
@@ -48,36 +70,49 @@ test("an attack emails the owner once, within a minute", async ({ page }, info) 
     maxBatch: 100,
   });
   const attacker = { "cf-connecting-ip": "203.0.113.77", "user-agent": "sqlmap/1.8" };
-  const started = Date.now();
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 3; i++) {
     monitor.request(
       { method: "GET", url: `/products?id=${i}' OR '1'='1`, headers: attacker },
       { status: 200, durationMs: 5 },
     );
   }
+  const login = { method: "POST", url: "/login", headers: attacker };
+  for (let i = 0; i < 5; i++) {
+    monitor.auth({
+      type: "login.failure",
+      identifier: `user${i}@shop.example`,
+      reason: "bad_password",
+      req: login,
+    });
+  }
+  monitor.auth({ type: "login.success", identifier: "owner@shop.example", req: login });
+  const started = Date.now();
   await monitor.flush();
 
   const alerts = async () => (await mailTo(page, inbox)).filter((m) => m.subject.startsWith("["));
+  const chats = async () => (await telegramTo(page, chatId)).filter((m) => m.text.startsWith("["));
   await expect.poll(async () => (await alerts()).length, { timeout: 60_000 }).toBe(1);
+  await expect.poll(async () => (await chats()).length, { timeout: 60_000 }).toBe(1);
   expect(Date.now() - started).toBeLessThan(60_000);
   const [alert] = await alerts();
-  expect(alert?.subject).toMatch(/^\[High\] SQL injection attempt from 203\.0\.113\.77/);
+  const [chat] = await chats();
+  expect(alert?.subject).toMatch(/^\[Critical\] /);
+  expect(chat?.text).toMatch(/^\[Critical\] /);
+  expect(alert?.text).toContain("This may have worked. Act on it now.");
   expect(alert?.text).toContain(`/o/${site.orgId}/sites/${site.siteId}/incidents/`);
-  expect(alert?.text).toContain("What to do:");
 
-  // Ten attack requests are one incident: by the time it's on screen, still one email.
+  // By the time the incident is on screen there is still one message on each.
   const link = alert?.text.match(/http:\/\/localhost:4173(\S+)/)?.[1] ?? "";
   await page.goto(link);
-  await expect(
-    page.getByRole("heading", { name: /SQL injection attempt from 203\.0\.113\.77/ }),
-  ).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "This may have worked" })).toBeVisible();
   expect(await alerts()).toHaveLength(1);
+  expect(await chats()).toHaveLength(1);
 
   // Block the attacker from the incident, then undo it.
   await page.getByRole("button", { name: "Block this address" }).click();
-  await expect(page.getByText(/^Blocked until/)).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Blocked until" })).toBeVisible();
   await expectAccessible(page);
-  await page.getByRole("button", { name: /Undo/ }).click();
+  await page.getByRole("button", { name: /^Undo/ }).click();
   await expect(page.getByRole("button", { name: "Block this address" })).toBeVisible();
   await page.getByText("Block it in your own firewall or server instead").click();
   await expect(page.getByText("deny 203.0.113.77;")).toBeVisible();

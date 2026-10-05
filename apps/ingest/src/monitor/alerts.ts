@@ -146,6 +146,7 @@ export async function sendAlerts(opts: {
         await deliver(ch.config, alert, {
           mail: opts.config.mail,
           telegramToken: opts.config.telegramToken,
+          telegramApi: opts.config.telegramApi,
           dohUrl: opts.config.dohUrl,
           now,
         });

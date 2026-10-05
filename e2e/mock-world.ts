@@ -7,6 +7,7 @@ import { createServer, type IncomingMessage } from "node:http";
 
 const PORT = Number(process.env.MOCK_PORT ?? 8025);
 const mail: { to: string; subject: string; text: string }[] = [];
+const telegram: { chat_id: string; text: string }[] = [];
 const zones = new Map<string, Record<string, string[]>>();
 const TYPES: Record<string, number> = { A: 1, AAAA: 28, TXT: 16 };
 
@@ -38,6 +39,18 @@ createServer(async (req, res) => {
       return json(
         200,
         mail.filter((m) => m.to === to),
+      );
+    }
+    // Telegram Bot API stand-in (TELEGRAM_API_URL, refused when deployed).
+    if (req.method === "POST" && /^\/telegram\/bot[^/]+\/sendMessage$/.test(url.pathname)) {
+      telegram.push((await body(req)) as (typeof telegram)[number]);
+      return json(200, { ok: true, result: {} });
+    }
+    if (req.method === "GET" && url.pathname === "/telegram/messages") {
+      const chat = url.searchParams.get("chat_id");
+      return json(
+        200,
+        telegram.filter((m) => String(m.chat_id) === chat),
       );
     }
     if (req.method === "POST" && url.pathname === "/siteverify") {

@@ -18,6 +18,8 @@ const schema = z
     RESEND_API_KEY: z.string().min(1).optional(),
     MAIL_SINK_URL: z.url().optional(),
     TELEGRAM_BOT_TOKEN: z.string().min(1).optional(),
+    /** Local only: Telegram API base for E2E. */
+    TELEGRAM_API_URL: z.url().optional(),
   })
   .superRefine((c, ctx) => {
     if (c.ENVIRONMENT !== "staging" && c.ENVIRONMENT !== "production") return;
@@ -25,6 +27,8 @@ const schema = z
       ctx.addIssue({ code: "custom", message: "DEV_TRAFFIC_MIRROR is not allowed when deployed" });
     if (c.DOH_URL)
       ctx.addIssue({ code: "custom", message: "DOH_URL is not allowed when deployed" });
+    if (c.TELEGRAM_API_URL)
+      ctx.addIssue({ code: "custom", message: "TELEGRAM_API_URL is not allowed when deployed" });
   });
 
 export interface IngestConfig {
@@ -35,6 +39,7 @@ export interface IngestConfig {
   encryptionKey: string;
   mail: MailConfig;
   telegramToken: string | undefined;
+  telegramApi: string | undefined;
 }
 
 const cache = new WeakMap<object, IngestConfig>();
@@ -63,6 +68,7 @@ export function ingestConfig(env: Env): IngestConfig {
       sinkUrl: d.MAIL_SINK_URL,
     },
     telegramToken: d.TELEGRAM_BOT_TOKEN,
+    telegramApi: d.TELEGRAM_API_URL,
   };
   cache.set(env, config);
   return config;

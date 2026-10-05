@@ -253,6 +253,15 @@ describe("delivery", () => {
     expect(hosts).toEqual(["mail.test", "hooks.slack.com", "discord.com", "api.telegram.org"]);
   });
 
+  test("a local Telegram API base is used when given (local runs only)", async () => {
+    const calls = fakeFetch();
+    await deliver({ type: "telegram", chatId: "42" }, alert, {
+      ...deps,
+      telegramApi: "http://127.0.0.1:8025/telegram/",
+    });
+    expect(calls.at(-1)?.url).toBe("http://127.0.0.1:8025/telegram/bot123:abc/sendMessage");
+  });
+
   test("failures surface as errors", async () => {
     fakeFetch({ "hooks.slack.com": 404, "api.telegram.org": 403, "mail.test": 500 });
     await expect(

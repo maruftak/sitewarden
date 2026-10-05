@@ -50,6 +50,6 @@ test("an invited teammate joins from the email link", async ({ page, browser }, 
 
   await page.reload();
   await page.getByRole("tab", { name: "Team" }).click();
-  await expect(page.getByText(teammate)).toBeVisible();
+  await expect(page.getByRole("combobox", { name: `Role for ${teammate}` })).toHaveValue("analyst");
   await expect(page.getByRole("heading", { name: "Waiting to join" })).toHaveCount(0);
 });

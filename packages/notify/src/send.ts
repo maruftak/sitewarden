@@ -14,10 +14,14 @@ import {
 export interface DeliveryDeps {
   mail: MailConfig;
   telegramToken?: string;
+  /** Local/test Telegram API base (api.telegram.org otherwise). */
+  telegramApi?: string;
   /** Local/test DNS-over-HTTPS resolver for the SSRF guard. */
   dohUrl?: string;
   now?: number;
 }
+
+const TELEGRAM_API = "https://api.telegram.org";
 
 export class DeliveryError extends Error {
   override name = "DeliveryError";
@@ -91,7 +95,8 @@ export async function deliver(
     }
     case "telegram": {
       if (!deps.telegramToken) throw new DeliveryError("Telegram isn't configured on this server");
-      const res = await fetch(`https://api.telegram.org/bot${deps.telegramToken}/sendMessage`, {
+      const api = (deps.telegramApi ?? TELEGRAM_API).replace(/\/+$/, "");
+      const res = await fetch(`${api}/bot${deps.telegramToken}/sendMessage`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: telegramBody(config.chatId, alert),

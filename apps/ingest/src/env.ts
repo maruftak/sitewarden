@@ -12,6 +12,7 @@ export interface Env {
   RESEND_API_KEY?: string;
   MAIL_SINK_URL?: string;
   TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_API_URL?: string;
   /** Workers AI, bound only when deployed (ADR 0011). */
   AI?: Ai;
   DB: D1Database;

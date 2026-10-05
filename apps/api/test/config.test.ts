@@ -62,6 +62,7 @@ describe("configuration", () => {
     [{ EMAIL_TRANSPORT: "sink", MAIL_SINK_URL: "https://m.test" }, "via resend"],
     [{ TURNSTILE_VERIFY_URL: "https://t.test" }, "TURNSTILE_VERIFY_URL"],
     [{ DOH_URL: "https://d.test" }, "DOH_URL"],
+    [{ TELEGRAM_API_URL: "https://t.test" }, "TELEGRAM_API_URL"],
     [{ APP_ORIGIN: "http://app.test" }, "must be https"],
   ])("refuses test seams when deployed: %o", (overrides, message) => {
     expect(errorOf(overrides, deployed)).toContain(message);
