@@ -8,6 +8,7 @@ import { accountRoutes } from "./routes/account.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { adminRoutes } from "./routes/admin.ts";
 import { acceptInvitationRoutes } from "./routes/members.ts";
+import { toolRoutes } from "./routes/tools.ts";
 import { orgRoutes } from "./routes/orgs.ts";
 import { sessionRoutes } from "./routes/session.ts";
 
@@ -34,6 +35,7 @@ app.route("/account", accountRoutes);
 app.route("/orgs", orgRoutes);
 app.route("/invitations", acceptInvitationRoutes);
 app.route("/admin", adminRoutes);
+app.route("/tools", toolRoutes);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 

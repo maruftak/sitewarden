@@ -20,7 +20,7 @@ import {
   versionDisclosure,
   type Finding,
   type Grade,
-} from "./scan-checks.ts";
+} from "@soc/scanner";
 
 export const SCAN_EVERY_MS = 7 * 86_400_000;
 /** "Scan now" asks via this KV flag, so the minute job only looks when someone asked. */

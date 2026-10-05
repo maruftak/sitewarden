@@ -35,6 +35,8 @@ export interface Env {
   UPTIME_DATASET?: string;
   /** Comma-separated emails that may see the platform usage page (SPEC §16). */
   OPERATOR_EMAILS?: string;
+  /** The marketing site's origin: the only one allowed to call the free tools. */
+  SITE_ORIGIN?: string;
 }
 
 const optional = z.string().min(1).optional();
@@ -69,6 +71,10 @@ const configSchema = z
       .string()
       .regex(/^[a-z][a-z0-9_]{0,62}$/)
       .default("soc_uptime"),
+    SITE_ORIGIN: z
+      .url({ protocol: /^https?$/ })
+      .transform((v) => new URL(v).origin)
+      .optional(),
     OPERATOR_EMAILS: z
       .string()
       .optional()

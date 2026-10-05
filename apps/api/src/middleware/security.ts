@@ -14,12 +14,15 @@ export const headers: MiddlewareHandler<AppEnv> = async (c, next) => {
 /**
  * Same-origin check on every state-changing request (SPEC §12). Accepts an
  * exact Origin match; with no Origin, requires Sec-Fetch-Site: same-origin.
+ * The marketing site may call the cookie-less free tools.
  */
 export const sameOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!UNSAFE_METHODS.has(c.req.method)) return next();
   const origin = c.req.header("origin");
   const fetchSite = c.req.header("sec-fetch-site");
-  const ok = origin ? origin === c.var.config.APP_ORIGIN : fetchSite === "same-origin";
+  // The free tools take no cookies and answer only the marketing site.
+  const tool = c.req.path.startsWith("/api/tools/") && origin === c.var.config.SITE_ORIGIN;
+  const ok = tool || (origin ? origin === c.var.config.APP_ORIGIN : fetchSite === "same-origin");
   if (!ok) return c.json({ error: "Cross-site request refused", code: "bad_origin" }, 403);
   return next();
 };

@@ -19,6 +19,7 @@ export default defineConfig({
           ENCRYPTION_KEY: "test-encryption-key-test-encryption-key",
           TELEGRAM_BOT_TOKEN: "123:test",
           OPERATOR_EMAILS: "operator@app.test",
+          SITE_ORIGIN: "https://site.test",
           GOOGLE_CLIENT_ID: "google-client-id",
           GOOGLE_CLIENT_SECRET: "google-client-secret",
           GITHUB_CLIENT_ID: "github-client-id",
