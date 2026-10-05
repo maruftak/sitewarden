@@ -149,3 +149,28 @@ test("POST sends the body and never follows a redirect", async () => {
   expect(res.status).toBe(307);
   expect(seen).toEqual({ method: "POST", body: '{"a":1}', ct: "application/json" });
 });
+
+test("plain http only when allowed; redirects can be read instead of followed", async () => {
+  fakeNet({
+    dns: { "example.com": PUBLIC },
+    http: {
+      "http://example.com/": () =>
+        new Response(null, { status: 301, headers: { location: "https://example.com/" } }),
+      "https://example.com/": () => new Response("secure"),
+    },
+  });
+  await expect(safeFetch("http://example.com/")).rejects.toBeInstanceOf(UnsafeTargetError);
+  const first = await safeFetch("http://example.com/", {
+    allowHttp: true,
+    followRedirects: false,
+  });
+  expect(first.status).toBe(301);
+  expect(first.headers.get("location")).toBe("https://example.com/");
+  const followed = await safeFetch("http://example.com/", { allowHttp: true });
+  expect(followed.body).toBe("secure");
+  expect(followed.elapsedMs).toBeGreaterThanOrEqual(0);
+  // Still no ports, credentials or private addresses.
+  await expect(safeFetch("http://example.com:8080/", { allowHttp: true })).rejects.toBeInstanceOf(
+    UnsafeTargetError,
+  );
+});

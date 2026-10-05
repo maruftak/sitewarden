@@ -1,7 +1,8 @@
 /**
  * Outbound fetch for scanner, verification and uptime (SPEC §12: SSRF).
  *
- * - https only, default port, hostname must already be normalised.
+ * - https only (http only when asked, for the scanner's redirect check),
+ *   default port, hostname must already be normalised.
  * - Every A/AAAA answer must be public before the request is made.
  * - Redirects followed manually, only to the same host or its www twin.
  * - Hard timeout and response-size cap.
@@ -22,6 +23,10 @@ export interface SafeFetchOptions {
   method?: "GET" | "POST";
   body?: string;
   headers?: Record<string, string>;
+  /** Allow http:// (the scanner checks that plain http redirects to https). */
+  allowHttp?: boolean;
+  /** GET follows same-site redirects unless this is false. */
+  followRedirects?: boolean;
 }
 
 export interface SafeFetchResult {
@@ -30,6 +35,8 @@ export interface SafeFetchResult {
   headers: Headers;
   body: string;
   truncated: boolean;
+  /** Time from sending the final request to its response headers. */
+  elapsedMs: number;
 }
 
 export class UnsafeTargetError extends Error {
@@ -84,7 +91,8 @@ export async function safeFetch(
   const originHost = url.hostname;
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    if (url.protocol !== "https:" || url.port || url.username || url.password) {
+    const scheme = url.protocol === "https:" || (opts.allowHttp && url.protocol === "http:");
+    if (!scheme || url.port || url.username || url.password) {
       throw new UnsafeTargetError("Only plain https URLs are fetched");
     }
     if (!sameSite(url.hostname, originHost))
@@ -92,6 +100,7 @@ export async function safeFetch(
     await assertPublicHost(url.hostname, opts.dohUrl);
 
     const method = opts.method ?? "GET";
+    const started = Date.now();
     const res = await fetch(url, {
       method,
       redirect: "manual",
@@ -103,7 +112,9 @@ export async function safeFetch(
         ...opts.headers,
       },
     });
-    if (res.status >= 300 && res.status < 400 && method === "GET") {
+    const elapsedMs = Date.now() - started;
+    const follow = method === "GET" && opts.followRedirects !== false;
+    if (res.status >= 300 && res.status < 400 && follow) {
       const location = res.headers.get("location");
       await res.body?.cancel();
       if (!location) throw new UnsafeTargetError("Redirect without location");
@@ -111,7 +122,14 @@ export async function safeFetch(
       continue;
     }
     const { body, truncated } = await readCapped(res, maxBytes);
-    return { status: res.status, url: url.toString(), headers: res.headers, body, truncated };
+    return {
+      status: res.status,
+      url: url.toString(),
+      headers: res.headers,
+      body,
+      truncated,
+      elapsedMs,
+    };
   }
   throw new UnsafeTargetError("Too many redirects");
 }
