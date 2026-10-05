@@ -167,3 +167,20 @@ describe("checkUptime", () => {
     expect(await checkUptime(env, Date.UTC(2026, 9, 5, 11, 0))).toEqual({ checked: 0, changed: 0 });
   });
 });
+
+describe("analytics points", () => {
+  test("one response-time point a quarter hour per site, and one on every change", async () => {
+    const s = await makeSite();
+    await useSites(s);
+    publicHost(s.domain);
+    world.http[`https://${s.domain}/`] = () => new Response("ok");
+    const writes: unknown[] = [];
+    const ae = { writeDataPoint: (p: unknown) => writes.push(p) } as AnalyticsEngineDataset;
+    const withAe = { ...env, UPTIME: ae } as typeof env;
+    const quarter = Math.floor(Date.UTC(2026, 9, 5, 9) / (15 * MIN)) * 15 * MIN;
+    for (let i = 0; i < 6; i++) await checkUptime(withAe, quarter + i * 5 * MIN);
+    // Six checks over 30 minutes: the first is a change, plus one per quarter hour.
+    expect(writes).toHaveLength(2);
+    expect(writes[0]).toMatchObject({ indexes: [s.siteId], blobs: ["up"] });
+  });
+});

@@ -39,6 +39,11 @@ export interface Scenario {
   cronInvocationsPerDay: number;
   /** Uptime AE points per site per day. */
   uptimePointsPerSite: number;
+  /**
+   * KV writes per day: visitor salts, the uptime site list (hourly), Tor list,
+   * budget flag, report cursors, scan requests and certificate warnings.
+   */
+  kvWritesPerDay: number;
   mitigations: {
     /** s.js served from Pages static assets (free, unlimited), not the ingest Worker. */
     snippetFromPages: boolean;
@@ -138,6 +143,7 @@ export function simulate(s: Scenario): Metric[] {
     metric("D1 rows written/day", d1Writes, FREE_TIER.d1RowsWrittenPerDay),
     metric("Analytics Engine points/day", aePoints, FREE_TIER.analyticsEngineWritesPerDay),
     metric("Durable Object requests/day", doRequests, FREE_TIER.durableObjectRequestsPerDay),
+    metric("KV writes/day", s.kvWritesPerDay, FREE_TIER.kvWritesPerDay),
   ];
 }
 
@@ -159,8 +165,11 @@ export const DEFAULT_SCENARIO: Scenario = {
   d1WritesPerIncidentUpdate: 3,
   d1WritesOther: 2000,
   dashboardRequestsPerDay: 3000,
-  cronInvocationsPerDay: 288 + 24 + 1,
+  // Jobs Worker: every minute, plus three hourly triggers (M5, ADR 0012).
+  cronInvocationsPerDay: 1440 + 24 * 3,
+  // Checks every 5 minutes; one response-time point per 15 minutes.
   uptimePointsPerSite: 96,
+  kvWritesPerDay: 150,
   mitigations: {
     snippetFromPages: true,
     edgeAbsorbsBeacons: true,

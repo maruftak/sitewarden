@@ -29,7 +29,7 @@ test("health pages, reports, and leaving with your data", async ({ page }, info)
   // Rename, then delete the workspace.
   await page.goto(`/o/${site.orgId}/settings`);
   await page.getByRole("tab", { name: "Workspace" }).click();
-  await page.getByLabel("Name").fill("Ops Renamed");
+  await page.getByLabel("Name", { exact: true }).fill("Ops Renamed");
   await page.getByLabel("Email the owners a weekly report every Monday").uncheck();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Saved")).toBeVisible();

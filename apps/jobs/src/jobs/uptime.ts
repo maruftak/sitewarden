@@ -18,6 +18,12 @@ export const MIN_BUCKETS = 5;
 export const SLOW_MS = 4_000;
 const TIMEOUT_MS = 10_000;
 export const SITES_KEY = "uptime:sites";
+/**
+ * Checks run every 5 minutes, but a response-time point goes to Analytics
+ * Engine once per 15 (and on every change): 96 points a site a day keeps the
+ * dataset inside the free-tier budget (scripts/budget-sim.ts).
+ */
+export const POINT_EVERY_MIN = 15;
 
 export type Status = "up" | "down" | "degraded";
 
@@ -150,11 +156,14 @@ export async function checkUptime(
     if (result.status === "down" && prev && prev.status !== "down") {
       result = await probe(site.domainAscii, config.dohUrl);
     }
-    env.UPTIME?.writeDataPoint({
-      indexes: [site.siteId],
-      blobs: [result.status],
-      doubles: [result.latencyMs ?? -1, result.code ?? 0],
-    });
+    const minute = Math.floor(now / 60_000);
+    if (prev?.status !== result.status || minute % POINT_EVERY_MIN < MIN_BUCKETS) {
+      env.UPTIME?.writeDataPoint({
+        indexes: [site.siteId],
+        blobs: [result.status],
+        doubles: [result.latencyMs ?? -1, result.code ?? 0],
+      });
+    }
     if (prev?.status === result.status) continue;
     changed += 1;
     await record(env, site, prev, now, result);
