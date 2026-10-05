@@ -111,7 +111,9 @@ export class SiteMonitor extends DurableObject<Env> {
     const tor = await this.torExits();
     let matches = 0;
     let stored = 0;
-    for (const { e, hits } of p.items) {
+    // Sequence rules need time order; a batch can arrive out of order.
+    const items = [...p.items].sort((a, b) => a.e.ts - b.e.ts);
+    for (const { e, hits } of items) {
       e.tor = tor.has(e.ip);
       if (matchesAny({ ip: e.ip, asn: e.asn, country: e.country, ua: e.ua }, this.allow, e.ts))
         continue;
