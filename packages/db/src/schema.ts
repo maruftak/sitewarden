@@ -39,6 +39,10 @@ export const organizations = sqliteTable("organizations", {
   plan: text("plan", { enum: ["free"] })
     .notNull()
     .default("free"),
+  /** Monday summary to owners and admins (SPEC §11). */
+  weeklyReport: integer("weekly_report", { mode: "boolean" }).notNull().default(true),
+  /** Set when an owner deletes the workspace; the jobs Worker purges its data in chunks. */
+  deletedAt: integer("deleted_at"),
   createdAt: createdAt(),
 });
 
@@ -70,6 +74,8 @@ export const sites = sqliteTable(
     verifyCheckedAt: integer("verify_checked_at"),
     /** Consecutive failed re-verifications; verification is lost at 2 (SPEC §6). */
     verifyFailures: integer("verify_failures").notNull().default(0),
+    /** "Scan now" from the dashboard; the jobs Worker picks it up within minutes. */
+    scanRequestedAt: integer("scan_requested_at"),
     methods: json<string[]>("methods")
       .notNull()
       .default(sql`'[]'`),
@@ -265,6 +271,21 @@ export const uptimeState = sqliteTable(
   (t) => [primaryKey({ columns: [t.orgId, t.siteId] })],
 );
 
+/** Up/down changes per site, for the downtime log. Individual checks go to Analytics Engine. */
+export const uptimeChanges = sqliteTable(
+  "uptime_changes",
+  {
+    id: id(),
+    orgId: orgId(),
+    siteId: siteId(),
+    ts: ts("ts"),
+    status: text("status", { enum: ["up", "down", "degraded"] }).notNull(),
+    latencyMs: integer("latency_ms"),
+    reason: text("reason"),
+  },
+  (t) => [index("uptime_changes_scope_ts").on(t.orgId, t.siteId, t.ts)],
+);
+
 export const scanResults = sqliteTable(
   "scan_results",
   {
@@ -337,6 +358,7 @@ export const ORG_TABLES = {
   ruleOverrides,
   lists,
   uptimeState,
+  uptimeChanges,
   scanResults,
   rollupsHourly,
   auditLog,
@@ -350,6 +372,7 @@ export const SITE_TABLES = {
   ruleOverrides,
   lists,
   uptimeState,
+  uptimeChanges,
   scanResults,
   rollupsHourly,
 } as const;

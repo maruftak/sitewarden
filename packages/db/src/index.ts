@@ -18,10 +18,12 @@ import {
   user,
 } from "./schema.ts";
 import { createDevTraffic, type DevTraffic } from "./dev-traffic.ts";
+import { createJobs, type Jobs } from "./jobs.ts";
 import { withRetry } from "./retry.ts";
 import { OrgScope, ScopeError } from "./scoped.ts";
 
 export * as schema from "./schema.ts";
+export { RETENTION_MS, RETENTION_SLICES, type QueuedNotification, type SiteRef } from "./jobs.ts";
 export type { DevTraffic } from "./dev-traffic.ts";
 export {
   DEFAULT_LIMIT,
@@ -134,7 +136,7 @@ export interface Database {
   /** Local-only Analytics Engine stand-in (ADR 0009). Callers prove site ownership first. */
   devTraffic: DevTraffic;
   /** Cross-tenant reads for the jobs Worker only. Returns ids for re-scoping. */
-  jobs: {
+  jobs: Jobs & {
     sitesDueForReverify(checkedBefore: number, limit: number): Promise<ReverifyCandidate[]>;
   };
   /** Platform-wide intel; contains no tenant identity (SPEC §9.6). */
@@ -368,6 +370,7 @@ export function createDb(env: DbEnv): Database {
       },
     },
     jobs: {
+      ...createJobs(db),
       async sitesDueForReverify(checkedBefore, limit) {
         const rows = await db
           .select({
