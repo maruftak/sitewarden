@@ -1,9 +1,18 @@
-import { describe, expect, test } from "vitest";
-import { call, net } from "./harness.ts";
+import { describe, expect, test, vi } from "vitest";
+import { call, net, ORIGIN } from "./harness.ts";
 
 const SITE = "https://site.test";
 const tool = (path: string, body: unknown, headers: Record<string, string> = {}) =>
   call(`/api/tools/${path}`, { body, headers: { origin: SITE, ...headers } });
+
+/** Make one upstream host unreachable for the rest of the test. */
+function down(hostname: string) {
+  const real = vi.mocked(fetch).getMockImplementation();
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    if (new URL(new Request(input, init).url).hostname === hostname) throw new TypeError("down");
+    return real ? real(input, init) : Response.error();
+  });
+}
 
 function website(host: string, headers: Record<string, string> = {}, redirect = true) {
   net.dns[host] = { A: ["93.184.216.34"] };
@@ -130,6 +139,35 @@ describe("free tools", () => {
     });
     const g = (await google.json()) as { verifiableBy: string[] };
     expect(g.verifiableBy.length).toBeGreaterThan(0);
+  });
+
+  test("a Turnstile outage refuses the check", async () => {
+    down("turnstile.test");
+    const res = await tool("headers", { host: "shop.example.com", turnstile: "pass" });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "captcha" });
+  });
+
+  test("a DNS outage reads as no records rather than an error", async () => {
+    down("cloudflare-dns.com");
+    const res = await tool("email", { host: "shop.example.com", turnstile: "pass" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ records: { spf: null, dmarc: null, dkim: [] } });
+  });
+
+  test("the app itself may call the tools, without a CORS grant", async () => {
+    // https only: the plain-http probe fails, so no redirect verdict is given.
+    net.dns["tls.example.com"] = { A: ["93.184.216.34"] };
+    net.http["https://tls.example.com/"] = () => new Response("<html></html>");
+    const res = await tool(
+      "headers",
+      { host: "tls.example.com", turnstile: "pass" },
+      { origin: ORIGIN },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("access-control-allow-origin")).toBeNull();
+    const body = (await res.json()) as { findings: { id: string }[] };
+    expect(body.findings.some((f) => f.id === "https-redirect")).toBe(false);
   });
 
   test("thirty checks an hour per address", async () => {
