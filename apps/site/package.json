@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build && node --experimental-strip-types scripts/postbuild.ts",
-    "preview": "astro preview --port 4321 --host 127.0.0.1",
+    "preview": "astro preview --port 4321 --host 127.0.0.1 --ignore-lock",
     "typecheck": "astro check",
     "lint": "eslint src test scripts",
     "test": "vitest run",
