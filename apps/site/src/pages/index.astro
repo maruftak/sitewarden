@@ -1,0 +1,178 @@
+---
+import Cta from "../components/Cta.astro";
+import { FEATURES, INTEGRATIONS, PRODUCT, SIGNUP, TAGLINE, TOOLS } from "../data/site";
+import Base from "../layouts/Base.astro";
+
+const schema = [
+  {
+    "@type": "SoftwareApplication",
+    name: PRODUCT,
+    applicationCategory: "SecurityApplication",
+    operatingSystem: "Web",
+    description: TAGLINE,
+    offers: { "@type": "Offer", price: "0", priceCurrency: "GBP", name: "Free" },
+  },
+];
+---
+
+<Base
+  title={`${PRODUCT}: free website security monitoring`}
+  description="See attacks on your website as they happen, explained in plain English, with uptime alerts and a weekly security grade. Free for small businesses."
+  schema={schema}
+>
+  <section class="hero" aria-labelledby="hero-title">
+    <div>
+      <p class="eyebrow">{TAGLINE}</p>
+      <h1 id="hero-title">Is my website OK right now?</h1>
+      <p class="lede">
+        {PRODUCT} watches your site for attacks, downtime and weak settings, and tells you what
+        happened and what to do, in words that don't need a security team.
+      </p>
+      <div class="actions">
+        <a class="button" href={SIGNUP}>Start free</a>
+        <a class="button secondary" href="/tools/security-headers-checker">Try a free check</a>
+      </div>
+      <p class="fine">Free on Cloudflare's free tier. Set up in five minutes. No card.</p>
+    </div>
+    <figure class="alert-card" aria-label="An example alert">
+      <p class="tag">Critical · shop.example</p>
+      <p class="alert-title">Brute force on one account, then a successful login</p>
+      <p>
+        Someone tried 140 passwords for <span class="mono">owner@shop.example</span> from
+        <span class="mono">203.0.113.66</span>, then got in. This may have worked.
+      </p>
+      <p class="todo-head">What to do</p>
+      <ol>
+        <li>Change that password and sign out every session</li>
+        <li>Block <span class="mono">203.0.113.66</span> (one click, with undo)</li>
+        <li>Turn on two-factor sign-in</li>
+      </ol>
+    </figure>
+  </section>
+
+  <section class="section" aria-labelledby="how">
+    <h2 id="how">How it works</h2>
+    <ol class="steps">
+      <li><strong>Add your site</strong> and prove you own it with a DNS record, meta tag or file.</li>
+      <li><strong>Connect it</strong>: a one-line script, our edge connector on your own Cloudflare account, or an SDK.</li>
+      <li><strong>Get told</strong> once per incident, by email, Telegram, Slack, Discord or webhook, with the fix.</li>
+    </ol>
+  </section>
+
+  <section class="section" aria-labelledby="features">
+    <h2 id="features">Everything a small security team would watch</h2>
+    <ul class="cards">
+      {FEATURES.map((f) => (
+        <li class="card">
+          <a href={`/features/${f.slug}`}>
+            <h3>{f.h1}</h3>
+            <p>{f.description}</p>
+          </a>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section class="section split" aria-labelledby="modes">
+    <div>
+      <h2 id="modes">Simple when you want it. Deep when you need it.</h2>
+      <p>
+        Simple mode shows what happened, whether it worked and what to do. Expert mode adds raw
+        events, payloads shown safely as text, MITRE ATT&amp;CK mappings and IOC export.
+      </p>
+    </div>
+    <div>
+      <h2>Your data, handled carefully</h2>
+      <p>
+        Usernames are hashed before they leave your server. Visitors are counted without cookies.
+        Every workspace's data is walled off and tested on every change. <a href="/security">How we protect it</a>.
+      </p>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="platforms">
+    <h2 id="platforms">Works with your platform</h2>
+    <p class="platforms">
+      {INTEGRATIONS.map((i) => <a href={`/integrations/${i.slug}`}>{i.name}</a>)}
+    </p>
+  </section>
+
+  <section class="section" aria-labelledby="tools">
+    <h2 id="tools">Free security checks</h2>
+    <ul class="cards">
+      {TOOLS.map((t) => (
+        <li class="card">
+          <a href={`/tools/${t.slug}`}>
+            <h3>{t.name}</h3>
+            <p>{t.description}</p>
+          </a>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <Cta />
+</Base>
+
+<style>
+  .hero {
+    display: grid;
+    gap: clamp(2rem, 1rem + 4vw, 4rem);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    align-items: center;
+    padding-top: clamp(2.5rem, 1.5rem + 4vw, 5rem);
+  }
+  .fine {
+    font-size: 0.9rem;
+    color: var(--ink-soft);
+  }
+  .alert-card {
+    margin: 0;
+    padding: 1.5rem;
+    border-radius: 20px;
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
+    border-top: 6px solid var(--alert);
+    box-shadow: var(--shadow);
+    transform: rotate(-1deg);
+  }
+  .tag {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--alert);
+    margin: 0;
+  }
+  .alert-title {
+    font-size: 1.3rem;
+    font-weight: 600;
+    line-height: 1.3;
+    margin: 0.5rem 0;
+  }
+  .todo-head {
+    font-weight: 600;
+    margin-bottom: 0.25rem;
+  }
+  .alert-card ol {
+    margin: 0;
+    padding-left: 1.25rem;
+  }
+  .steps {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    padding-left: 1.25rem;
+  }
+  .split {
+    display: grid;
+    gap: 2rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  }
+  .platforms {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    font-size: 1.15rem;
+  }
+</style>

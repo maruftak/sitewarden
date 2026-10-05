@@ -20,4 +20,5 @@ exec pnpm exec wrangler dev --port 8787 --ip 127.0.0.1 --persist-to "$STATE" --s
   --var GITHUB_CLIENT_SECRET:e2e-github-secret \
   --var ENCRYPTION_KEY:e2e-encryption-key-e2e-encryption-key-0123 \
   --var TELEGRAM_BOT_TOKEN:e2e-bot-token \
-  --var TELEGRAM_API_URL:http://127.0.0.1:8025/telegram
+  --var TELEGRAM_API_URL:http://127.0.0.1:8025/telegram \
+  --var SITE_ORIGIN:http://127.0.0.1:4321

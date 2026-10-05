@@ -1,59 +1,26 @@
 /**
  * HTTPS certificate expiry (SPEC §10). Workers can't read the certificate a
- * site serves, so this asks the public Certificate Transparency logs (crt.sh)
- * for the newest certificate issued for the exact hostname. One site per
+ * site serves, so this asks the public Certificate Transparency logs (crt.sh,
+ * then Cert Spotter) for the newest certificate issued for the exact hostname. One site per
  * minute, so every site daily while there are fewer than 1,440.
  */
 import { eq } from "drizzle-orm";
 import { createDb, schema, type SiteRef } from "@soc/db";
+import { lookupCertificate } from "@soc/scanner";
 import { jobsConfig, type Env } from "../env.ts";
 import { notifyChannels } from "../lib/notify.ts";
 import { siteList } from "./uptime.ts";
 
-export const CT_LOG_URL = "https://crt.sh/";
-export const WARN_MS = 14 * 86_400_000;
-const DAY_MS = 86_400_000;
+export { CERTSPOTTER_URL, CT_LOG_URL, latestExpiry } from "@soc/scanner";
 
-function covers(name: string, domain: string): boolean {
-  if (name === domain) return true;
-  if (!name.startsWith("*.")) return false;
-  const rest = name.slice(1);
-  return domain.endsWith(rest) && domain.split(".").length === name.split(".").length;
-}
-
-const utc = (s: unknown) =>
-  Date.parse(/[zZ]$|[+-]\d\d:?\d\d$/.test(String(s)) ? String(s) : `${String(s)}Z`);
-
-/** The latest expiry among valid certificates covering `domain`, or null. */
-export function latestExpiry(entries: unknown, domain: string, now: number): number | null {
-  if (!Array.isArray(entries)) return null;
-  let best: number | null = null;
-  for (const e of entries as Record<string, unknown>[]) {
-    const names = String(e.name_value ?? "")
-      .split("\n")
-      .map((n) => n.trim().toLowerCase());
-    if (!names.some((n) => covers(n, domain))) continue;
-    const notAfter = utc(e.not_after);
-    const notBefore = utc(e.not_before);
-    if (!Number.isFinite(notAfter) || (Number.isFinite(notBefore) && notBefore > now)) continue;
-    if (best === null || notAfter > best) best = notAfter;
-  }
-  return best;
-}
-
+/** Null when the logs hold no certificate or don't answer: the stored expiry stays. */
 export async function lookupExpiry(domain: string, now: number): Promise<number | null> {
-  try {
-    const url = `${CT_LOG_URL}?q=${encodeURIComponent(domain)}&output=json&exclude=expired`;
-    const res = await fetch(url, {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!res.ok) return null;
-    return latestExpiry(await res.json(), domain, now);
-  } catch {
-    return null;
-  }
+  const cert = await lookupCertificate(domain, now).catch(() => null);
+  return cert?.expiresAt ?? null;
 }
+
+const DAY_MS = 86_400_000;
+export const WARN_MS = 14 * DAY_MS;
 
 /** Checks one site's certificate; warns its channels once per certificate within 14 days. */
 export async function checkCertificate(env: Env, now: number): Promise<SiteRef | null> {

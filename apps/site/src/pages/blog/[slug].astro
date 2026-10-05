@@ -1,0 +1,34 @@
+---
+import Cta from "../../components/Cta.astro";
+import { POSTS, type Post } from "../../data/site";
+import Base from "../../layouts/Base.astro";
+
+export function getStaticPaths() {
+  return POSTS.map((post) => ({ params: { slug: post.slug }, props: { post } }));
+}
+const { post } = Astro.props as { post: Post };
+const schema = [
+  {
+    "@type": "BlogPosting",
+    headline: post.title,
+    description: post.description,
+    datePublished: post.date,
+    author: { "@type": "Person", name: post.author },
+  },
+];
+---
+
+<Base
+  title={post.title}
+  description={post.description}
+  ogType="article"
+  schema={schema}
+  crumbs={[{ name: "Blog", href: "/blog" }, { name: post.title, href: `/blog/${post.slug}` }]}
+>
+  <article class="prose">
+    <p class="eyebrow"><time datetime={post.date}>{post.date}</time> · {post.author}</p>
+    <h1>{post.title}</h1>
+    {post.paragraphs.map((p) => <p>{p}</p>)}
+  </article>
+  <Cta />
+</Base>

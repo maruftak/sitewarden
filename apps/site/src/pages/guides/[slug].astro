@@ -1,0 +1,33 @@
+---
+import PageBody from "../../components/PageBody.astro";
+import { GUIDES, type Page } from "../../data/site";
+import Base from "../../layouts/Base.astro";
+
+export function getStaticPaths() {
+  return GUIDES.map((page) => ({ params: { slug: page.slug }, props: { page } }));
+}
+const { page } = Astro.props as { page: Page };
+const schema = [
+  {
+    "@type": "HowTo",
+    name: page.h1,
+    description: page.description,
+    step: page.sections.map((s, i) => ({
+      "@type": "HowToStep",
+      position: i + 1,
+      name: s.title,
+      text: s.body,
+    })),
+  },
+];
+---
+
+<Base
+  title={page.title}
+  description={page.description}
+  ogType="article"
+  schema={schema}
+  crumbs={[{ name: "Guides", href: `/guides/${page.slug}` }, { name: page.h1, href: `/guides/${page.slug}` }]}
+>
+  <PageBody page={page} eyebrow="Fix guide" base="/guides" />
+</Base>

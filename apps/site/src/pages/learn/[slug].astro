@@ -1,0 +1,28 @@
+---
+import PageBody from "../../components/PageBody.astro";
+import { LEARN, type Page } from "../../data/site";
+import Base from "../../layouts/Base.astro";
+
+export function getStaticPaths() {
+  return LEARN.map((page) => ({ params: { slug: page.slug }, props: { page } }));
+}
+const { page } = Astro.props as { page: Page };
+const schema = [
+  {
+    "@type": "Article",
+    headline: page.h1,
+    description: page.description,
+    author: { "@type": "Person", name: "Md Al Maruf Mia" },
+  },
+];
+---
+
+<Base
+  title={page.title}
+  description={page.description}
+  ogType="article"
+  schema={schema}
+  crumbs={[{ name: "Learn", href: "/learn/glossary" }, { name: page.h1, href: `/learn/${page.slug}` }]}
+>
+  <PageBody page={page} eyebrow="Learn" base="/learn" related={LEARN} />
+</Base>

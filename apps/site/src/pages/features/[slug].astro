@@ -1,0 +1,19 @@
+---
+import PageBody from "../../components/PageBody.astro";
+import { FEATURES, type Page } from "../../data/site";
+import Base from "../../layouts/Base.astro";
+
+export function getStaticPaths() {
+  return FEATURES.map((page) => ({ params: { slug: page.slug }, props: { page } }));
+}
+const { page } = Astro.props as { page: Page };
+const href = `/features/${page.slug}`;
+---
+
+<Base
+  title={page.title}
+  description={page.description}
+  crumbs={[{ name: "Features", href: "/features/attack-detection" }, { name: page.h1, href }]}
+>
+  <PageBody page={page} eyebrow="Feature" base="/features" related={FEATURES} />
+</Base>

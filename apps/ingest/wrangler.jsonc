@@ -44,4 +44,77 @@
     { "name": "LIMIT_IP", "namespace_id": "1001", "simple": { "limit": 30, "period": 10 } },
     { "name": "LIMIT_KEY", "namespace_id": "1002", "simple": { "limit": 600, "period": 60 } },
   ],
+  // Deployed environments (SPEC §16). Create the resources first, in the EU
+  // jurisdiction (docs/deploy.md), then replace the REPLACE_WITH_* ids. Secrets
+  // are set with `wrangler secret put <NAME> --env <env>`, never here.
+  "env": {
+    "staging": {
+      "name": "soc-ingest-staging",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "soc-db-staging",
+          "database_id": "REPLACE_WITH_STAGING_D1_ID",
+          "migrations_dir": "../../packages/db/migrations",
+        },
+      ],
+      "analytics_engine_datasets": [{ "binding": "TRAFFIC", "dataset": "soc_traffic_staging" }],
+      "kv_namespaces": [
+        { "binding": "SALTS", "id": "REPLACE_WITH_STAGING_SALTS_KV_ID" },
+        { "binding": "INTEL", "id": "REPLACE_WITH_STAGING_INTEL_KV_ID" },
+      ],
+      "durable_objects": {
+        "bindings": [
+          { "name": "SITE_MONITOR", "class_name": "SiteMonitor" },
+          { "name": "BUDGET_GUARD", "class_name": "BudgetGuard" },
+        ],
+      },
+      "ratelimits": [
+        { "name": "LIMIT_IP", "namespace_id": "1001", "simple": { "limit": 30, "period": 10 } },
+        { "name": "LIMIT_KEY", "namespace_id": "1002", "simple": { "limit": 600, "period": 60 } },
+      ],
+      // Workers AI notes run only when deployed (ADR 0011).
+      "ai": { "binding": "AI" },
+      "vars": {
+        "ENVIRONMENT": "staging",
+        "APP_ORIGIN": "https://app.staging.example.com",
+        "EMAIL_TRANSPORT": "resend",
+        "EMAIL_FROM": "SOC Platform <alerts@staging.example.com>",
+      },
+    },
+    "production": {
+      "name": "soc-ingest-production",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "soc-db-production",
+          "database_id": "REPLACE_WITH_PRODUCTION_D1_ID",
+          "migrations_dir": "../../packages/db/migrations",
+        },
+      ],
+      "analytics_engine_datasets": [{ "binding": "TRAFFIC", "dataset": "soc_traffic_production" }],
+      "kv_namespaces": [
+        { "binding": "SALTS", "id": "REPLACE_WITH_PRODUCTION_SALTS_KV_ID" },
+        { "binding": "INTEL", "id": "REPLACE_WITH_PRODUCTION_INTEL_KV_ID" },
+      ],
+      "durable_objects": {
+        "bindings": [
+          { "name": "SITE_MONITOR", "class_name": "SiteMonitor" },
+          { "name": "BUDGET_GUARD", "class_name": "BudgetGuard" },
+        ],
+      },
+      "ratelimits": [
+        { "name": "LIMIT_IP", "namespace_id": "1001", "simple": { "limit": 30, "period": 10 } },
+        { "name": "LIMIT_KEY", "namespace_id": "1002", "simple": { "limit": 600, "period": 60 } },
+      ],
+      // Workers AI notes run only when deployed (ADR 0011).
+      "ai": { "binding": "AI" },
+      "vars": {
+        "ENVIRONMENT": "production",
+        "APP_ORIGIN": "https://app.example.com",
+        "EMAIL_TRANSPORT": "resend",
+        "EMAIL_FROM": "SOC Platform <alerts@example.com>",
+      },
+    },
+  },
 }

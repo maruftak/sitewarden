@@ -30,4 +30,49 @@
   // Same namespace as the ingest Worker: Tor exits and budget flags live here.
   "kv_namespaces": [{ "binding": "INTEL", "id": "11111111111111111111111111111111" }],
   "analytics_engine_datasets": [{ "binding": "UPTIME", "dataset": "soc_uptime" }],
+  // Deployed environments (SPEC §16). Create the resources first, in the EU
+  // jurisdiction (docs/deploy.md), then replace the REPLACE_WITH_* ids. Secrets
+  // are set with `wrangler secret put <NAME> --env <env>`, never here.
+  "env": {
+    "staging": {
+      "name": "soc-jobs-staging",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "soc-db-staging",
+          "database_id": "REPLACE_WITH_STAGING_D1_ID",
+          "migrations_dir": "../../packages/db/migrations",
+        },
+      ],
+      "kv_namespaces": [{ "binding": "INTEL", "id": "REPLACE_WITH_STAGING_INTEL_KV_ID" }],
+      "analytics_engine_datasets": [{ "binding": "UPTIME", "dataset": "soc_uptime_staging" }],
+      "vars": {
+        "ENVIRONMENT": "staging",
+        "APP_ORIGIN": "https://app.staging.example.com",
+        "EMAIL_TRANSPORT": "resend",
+        "EMAIL_FROM": "SOC Platform <reports@staging.example.com>",
+        "TRAFFIC_DATASET": "soc_traffic_staging",
+      },
+    },
+    "production": {
+      "name": "soc-jobs-production",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "soc-db-production",
+          "database_id": "REPLACE_WITH_PRODUCTION_D1_ID",
+          "migrations_dir": "../../packages/db/migrations",
+        },
+      ],
+      "kv_namespaces": [{ "binding": "INTEL", "id": "REPLACE_WITH_PRODUCTION_INTEL_KV_ID" }],
+      "analytics_engine_datasets": [{ "binding": "UPTIME", "dataset": "soc_uptime_production" }],
+      "vars": {
+        "ENVIRONMENT": "production",
+        "APP_ORIGIN": "https://app.example.com",
+        "EMAIL_TRANSPORT": "resend",
+        "EMAIL_FROM": "SOC Platform <reports@example.com>",
+        "TRAFFIC_DATASET": "soc_traffic_production",
+      },
+    },
+  },
 }

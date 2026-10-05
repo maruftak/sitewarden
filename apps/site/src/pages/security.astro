@@ -1,0 +1,34 @@
+---
+import Base from "../layouts/Base.astro";
+---
+
+<Base title="Security at SOC Platform" description="How we protect your account and your sites' data: passwordless sign-in, required MFA for admins, isolated workspaces, encryption and testing." crumbs={[{ name: "Security", href: "/security" }]}>
+  <article class="prose">
+    <p class="eyebrow">Trust</p>
+    <h1>How we protect your data</h1>
+    <p class="lede">A security product that gets breached is finished, so we build to OWASP ASVS Level 2 and test every change.</p>
+    <h2>Accounts</h2>
+    <ul>
+      <li>No passwords to steal: passkeys, single-use email links, Google or GitHub.</li>
+      <li>Owners and admins must use a second factor (an authenticator app or a passkey). Backup codes are hashed.</li>
+      <li>Sessions use secure, HttpOnly, SameSite cookies with idle and absolute expiry; every change needs a CSRF token.</li>
+      <li>Sign-ins from a new browser are emailed to you.</li>
+    </ul>
+    <h2>Your sites' data</h2>
+    <ul>
+      <li>Every workspace's data is reached only through one scoped data layer, and an automated test tries every API route across workspaces on every change.</li>
+      <li>Attacker-controlled text (paths, payloads, user agents) is only ever shown as text, with a strict Content Security Policy as a backstop.</li>
+      <li>Site secret keys are stored as hashes and shown once. Alert channel settings are encrypted.</li>
+      <li>Our scanner, uptime checks and webhooks never fetch private or internal addresses.</li>
+      <li>Usernames sent by our SDK are hashed before they leave your server.</li>
+    </ul>
+    <h2>Operations</h2>
+    <ul>
+      <li>Hosted on Cloudflare. Data stored in the EU.</li>
+      <li>Secrets live only in Cloudflare's secret store. Dependencies are pinned and audited in CI, alongside secret scanning and static analysis.</li>
+      <li>Retention: raw security events 14 days, incidents 90 days, hourly aggregates 13 months.</li>
+    </ul>
+    <h2>Found a problem?</h2>
+    <p>Please tell us: see <a href="/disclosure">responsible disclosure</a> and <a href="/.well-known/security.txt">security.txt</a>.</p>
+  </article>
+</Base>

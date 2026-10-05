@@ -9,7 +9,7 @@ import { createDb, schema, type Database } from "@soc/db";
 import { sendMail } from "@soc/notify";
 import { PRODUCT_SLUG } from "@soc/shared";
 import { jobsConfig, type Env, type JobsConfig } from "../env.ts";
-import { grade, type Finding } from "./scan-checks.ts";
+import { grade, type Finding } from "@soc/scanner";
 
 export const REPORTS_PER_RUN = 2;
 /** Owners per workspace who get it (also bounds email use). */

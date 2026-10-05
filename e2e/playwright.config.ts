@@ -42,5 +42,13 @@ export default defineConfig({
       timeout: 120_000,
       env: { VITE_TURNSTILE_MODE: "off" },
     },
+    {
+      // Marketing site; its free tools call the local API.
+      command: "pnpm --dir ../apps/site build && pnpm --dir ../apps/site preview",
+      url: "http://127.0.0.1:4321",
+      reuseExistingServer: false,
+      timeout: 180_000,
+      env: { PUBLIC_APP_ORIGIN: "http://127.0.0.1:8787", SITE_URL: "http://127.0.0.1:4321" },
+    },
   ],
 });

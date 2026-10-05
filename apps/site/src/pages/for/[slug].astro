@@ -1,0 +1,18 @@
+---
+import PageBody from "../../components/PageBody.astro";
+import { USE_CASES, type Page } from "../../data/site";
+import Base from "../../layouts/Base.astro";
+
+export function getStaticPaths() {
+  return USE_CASES.map((page) => ({ params: { slug: page.slug }, props: { page } }));
+}
+const { page } = Astro.props as { page: Page };
+---
+
+<Base
+  title={page.title}
+  description={page.description}
+  crumbs={[{ name: "Use cases", href: "/for/restaurants" }, { name: page.h1, href: `/for/${page.slug}` }]}
+>
+  <PageBody page={page} eyebrow="Use case" base="/for" />
+</Base>

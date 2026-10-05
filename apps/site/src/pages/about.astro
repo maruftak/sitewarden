@@ -1,0 +1,13 @@
+---
+import { PRODUCT } from "../data/site";
+import Base from "../layouts/Base.astro";
+---
+
+<Base title="About SOC Platform" description="Why we're building free security monitoring for small business websites, and who's behind it." crumbs={[{ name: "About", href: "/about" }]}>
+  <article class="prose">
+    <h1>Security monitoring shouldn't need a security team</h1>
+    <p class="lede">Small businesses are attacked by the same automated tools as big companies, without anyone watching. {PRODUCT} is the watching, explained in plain English.</p>
+    <p>{PRODUCT} is built in the UK by Md Al Maruf Mia (BSc Cyber Security), starting with two real small-business sites: a restaurant and a travel agency. It runs on Cloudflare's free developer platform, which is why it can be free.</p>
+    <p>We publish what we learn: monthly reports on what attacks small sites see, built from anonymised, aggregated data.</p>
+  </article>
+</Base>

@@ -1,0 +1,38 @@
+---
+import Legal from "../components/Legal.astro";
+import { PRODUCT } from "../data/site";
+const contact = import.meta.env.PUBLIC_PRIVACY_EMAIL ?? "privacy@example.com";
+---
+
+<Legal title="Privacy policy" description="What personal data SOC Platform holds, why, for how long, who processes it, and your rights under UK GDPR." h1="Privacy policy" path="/privacy" updated="2026-10-05">
+  <h2>Who we are and our two roles</h2>
+  <p>{PRODUCT} is the <strong>controller</strong> of our customers' account data (who you are, your workspaces, how you sign in). For the visitor and security data our customers' websites send us, we are their <strong>processor</strong>: we handle it only on their instructions, under our <a href="/dpa">Data Processing Agreement</a>.</p>
+  <h2>What we collect about account holders</h2>
+  <ul>
+    <li>Email address and, if you add them, passkeys or an authenticator app (stored as secrets we can't read back).</li>
+    <li>Sign-in records: time, IP address and browser, to keep accounts safe and warn you about new sign-ins.</li>
+    <li>What you do in workspaces you belong to, in each workspace's activity log.</li>
+  </ul>
+  <h2>What our customers' websites send us</h2>
+  <ul>
+    <li>Requests and page views: path, referrer, country and network (from the IP address), device class, bot classification. Query strings are redacted.</li>
+    <li>For security events: the IP address, user agent and, for logins, a keyed hash of the username plus a masked hint. Never passwords.</li>
+    <li>Visitors are counted with a salted hash that changes daily. No cookies are set.</li>
+  </ul>
+  <h2>Lawful basis</h2>
+  <p>Account data: performing our contract with you. Security monitoring data: our customers' and our legitimate interests in keeping websites secure (a written assessment is available on request). Optional marketing email: consent.</p>
+  <h2>How long we keep it</h2>
+  <ul>
+    <li>Raw security events: 14 days. Incidents and alert history: 90 days. Hourly aggregates and scan results: 13 months.</li>
+    <li>When an account or workspace is deleted, access ends at once and the data is purged within 30 days.</li>
+  </ul>
+  <h2>Who processes it for us</h2>
+  <p>See our <a href="/subprocessors">sub-processors</a>. Data is stored in the EU.</p>
+  <h2>Your rights</h2>
+  <p>You can download your data and delete your account from the dashboard at any time. You can also ask us for access, correction, deletion, restriction, portability or object to processing by emailing <a href={`mailto:${contact}`}>{contact}</a>, and complain to the Information Commissioner's Office (ico.org.uk).</p>
+  <h2 id="for-customers">A paragraph for your own privacy policy</h2>
+  <p>Customers can paste this, edited to fit:</p>
+  <blockquote>
+    <p>"We use {PRODUCT} to protect this website from attacks and to measure how it's used. When you visit, {PRODUCT} processes your IP address, browser details and the pages you request on our behalf, to detect malicious activity and count visits without cookies. Security records are kept for up to 14 days, aggregated statistics for up to 13 months. Our lawful basis is our legitimate interest in keeping this site and its visitors secure."</p>
+  </blockquote>
+</Legal>

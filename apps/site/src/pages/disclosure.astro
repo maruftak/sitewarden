@@ -1,0 +1,24 @@
+---
+import Base from "../layouts/Base.astro";
+const contact = import.meta.env.PUBLIC_SECURITY_EMAIL ?? "security@example.com";
+---
+
+<Base title="Responsible disclosure" description="How to report a security problem in SOC Platform, what we promise in return, and what's in scope." crumbs={[{ name: "Security", href: "/security" }, { name: "Responsible disclosure", href: "/disclosure" }]}>
+  <article class="prose">
+    <h1>Responsible disclosure</h1>
+    <p class="lede">If you think you've found a security problem, thank you. Please email <a href={`mailto:${contact}`}>{contact}</a>.</p>
+    <h2>We promise to</h2>
+    <ul>
+      <li>Reply within three working days and keep you updated.</li>
+      <li>Not take legal action over good-faith research that follows this page.</li>
+      <li>Credit you, if you'd like, once it's fixed.</li>
+    </ul>
+    <h2>Please</h2>
+    <ul>
+      <li>Only test your own account and workspaces; never another customer's data.</li>
+      <li>No denial of service, spam or social engineering.</li>
+      <li>Give us reasonable time to fix before you publish.</li>
+    </ul>
+    <p>A paid bug bounty will follow once there's budget for one.</p>
+  </article>
+</Base>

@@ -1,0 +1,29 @@
+---
+import Cta from "../components/Cta.astro";
+import { PRODUCT, SIGNUP } from "../data/site";
+import Base from "../layouts/Base.astro";
+
+const schema = [{ "@type": "Product", name: PRODUCT, offers: { "@type": "Offer", price: "0", priceCurrency: "GBP", name: "Free" } }];
+---
+
+<Base title="Pricing: free for small websites" description="Everything is free while we're in beta: attack detection, uptime, weekly scans, alerts and reports, within fair-use limits." schema={schema} crumbs={[{ name: "Pricing", href: "/pricing" }]}>
+  <p class="eyebrow">Pricing</p>
+  <h1>Free. Really.</h1>
+  <p class="lede">{PRODUCT} runs on Cloudflare's free developer platform, so small sites cost us almost nothing to watch. Everything below is included.</p>
+  <table>
+    <caption class="eyebrow">Free plan</caption>
+    <tbody>
+      <tr><th scope="row">Websites</th><td>As many as you own</td></tr>
+      <tr><th scope="row">Attack detection</th><td>All 30 rules, incidents, risk scores, plain-English summaries</td></tr>
+      <tr><th scope="row">Stored security events</th><td>2,000 a site a day, kept 14 days (beyond that we count and sample, and tell you)</td></tr>
+      <tr><th scope="row">Alerts</th><td>Email, Telegram, Slack, Discord, signed webhooks; daily digests</td></tr>
+      <tr><th scope="row">Uptime</th><td>Every 5 minutes, certificate expiry warnings</td></tr>
+      <tr><th scope="row">Security scan</th><td>Weekly, plus 3 on-demand scans a day</td></tr>
+      <tr><th scope="row">Team</th><td>Owners, admins, analysts and viewers</td></tr>
+      <tr><th scope="row">History</th><td>Incidents 90 days, hourly reports 13 months</td></tr>
+    </tbody>
+  </table>
+  <p class="note">If paid plans arrive for bigger sites, everything free today stays free for small sites. We'll never surprise you with a bill: there's nothing to bill.</p>
+  <div class="actions"><a class="button" href={SIGNUP}>Create a free account</a></div>
+  <Cta />
+</Base>

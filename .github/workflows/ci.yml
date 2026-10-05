@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a run on main: it may be deploying.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -30,6 +31,7 @@ jobs:
       - run: pnpm coverage
       - run: pnpm exec vitest run --root scripts
       - run: pnpm --filter @soc/dashboard build
+      - run: pnpm --filter @soc/site build
       - name: Snippet size (< 5 KB gzipped)
         run: pnpm --filter @soc/snippet build
       - run: pnpm budget
@@ -49,6 +51,81 @@ jobs:
       - run: pnpm --filter @soc/e2e exec playwright install --with-deps chromium firefox webkit
       - run: pnpm --filter @soc/e2e e2e
 
+  # Marketing site: 95+ in every Lighthouse category on every template (SPEC §13).
+  lighthouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @soc/site build
+      - run: npx --yes @lhci/cli@0.15.1 autorun --config=lighthouserc.json
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lighthouse
+          path: .lighthouseci
+
+  # Static analysis: OWASP Top Ten, TypeScript/JavaScript and secrets rules.
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: semgrep/semgrep@sha256:93963d9295a366f59e4850127b1550400ee7b388f04fe144e4a1f6325d96e01b # 1.179.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: >-
+          semgrep scan --config p/owasp-top-ten --config p/typescript --config p/javascript
+          --config p/secrets --metrics=off --error
+          --exclude node_modules --exclude dist --exclude .astro --exclude coverage
+
+  # OWASP ZAP passive baseline against the built sites, served with their real
+  # security headers by Wrangler's Pages server (SPEC §16).
+  zap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @soc/dashboard build
+      - run: pnpm --filter @soc/site build
+      - name: Serve both sites with their _headers
+        # One at a time on separate inspector ports: two Wrangler servers
+        # starting together race for the same ports.
+        run: |
+          cd apps/api
+          serve() {
+            nohup pnpm exec wrangler pages dev "$1" --port "$2" --ip 127.0.0.1 \
+              --inspector-port "$3" --persist-to "/tmp/pages-$2" > "/tmp/pages-$2.log" 2>&1 &
+            for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$2/" >/dev/null && return 0; sleep 2; done
+            cat "/tmp/pages-$2.log"
+            return 1
+          }
+          serve ../site/dist 8790 9230
+          serve ../dashboard/dist 8791 9231
+      - name: ZAP baseline
+        run: |
+          mkdir -p zap && cp .github/zap-rules.tsv zap/ && chmod -R 777 zap
+          for target in 8790 8791; do
+            docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" zaproxy/zap-stable:2.17.0 \
+              zap-baseline.py -t "http://127.0.0.1:$target" -c zap-rules.tsv -I -r "zap-$target.html" -J "zap-$target.json"
+          done
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: zap
+          path: zap
+
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -63,3 +140,12 @@ jobs:
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Staging deploys only after every job has passed on a push to main.
+  deploy-staging:
+    needs: [check, e2e, lighthouse, semgrep, zap, secrets]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    uses: ./.github/workflows/deploy.yml
+    # The deploy job reads its token from the staging environment's secrets.
+    with:
+      target: staging

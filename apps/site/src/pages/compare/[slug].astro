@@ -1,0 +1,22 @@
+---
+import PageBody from "../../components/PageBody.astro";
+import { COMPARISONS, type Page } from "../../data/site";
+import Base from "../../layouts/Base.astro";
+
+export function getStaticPaths() {
+  return COMPARISONS.map((page) => ({ params: { slug: page.slug }, props: { page } }));
+}
+const { page } = Astro.props as { page: Page };
+---
+
+<Base
+  title={page.title}
+  description={page.description}
+  crumbs={[{ name: "Compare", href: "/compare/wordfence-alternative" }, { name: page.h1, href: `/compare/${page.slug}` }]}
+>
+  <PageBody page={page} eyebrow="Comparison" base="/compare" />
+  <p class="note">
+    Comparisons describe each product's public documentation as of October 2026. Tell us if
+    anything is out of date and we'll fix it.
+  </p>
+</Base>

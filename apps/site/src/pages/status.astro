@@ -1,0 +1,12 @@
+---
+import Base from "../layouts/Base.astro";
+---
+
+<Base title="Service status" description="Where to see whether SOC Platform's dashboard, alerts and data collection are working normally." crumbs={[{ name: "Status", href: "/status" }]}>
+  <article class="prose">
+    <h1>Service status</h1>
+    <p class="lede">The platform monitors itself with the same uptime checks it runs for you, and an independent external monitor watches it too.</p>
+    <p>If alerts or the dashboard seem late, data collection keeps working: events buffer and arrive once things recover. Planned work and incidents are announced here and by email to workspace owners.</p>
+    <p class="note">No incidents reported.</p>
+  </article>
+</Base>

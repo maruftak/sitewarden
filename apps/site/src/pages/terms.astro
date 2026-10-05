@@ -1,0 +1,28 @@
+---
+import Legal from "../components/Legal.astro";
+import { PRODUCT } from "../data/site";
+---
+
+<Legal title="Terms of service" description="The terms for using SOC Platform: what we provide, what you agree to, scanning only sites you own, and our liability." h1="Terms of service" path="/terms" updated="2026-10-05">
+  <h2>The service</h2>
+  <p>{PRODUCT} monitors websites you own or are authorised to manage: it collects data your sites send it, detects attacks, checks uptime and scans for weak settings, and alerts you. It is provided free of charge, "as is", while it is in beta.</p>
+  <h2>Your responsibilities</h2>
+  <ul>
+    <li>Only add websites you own or have written permission to monitor, and keep that permission.</li>
+    <li>Follow our <a href="/aup">acceptable use policy</a>.</li>
+    <li>Keep your sign-in methods and site secret keys safe. Turn on a second factor: owners and admins must.</li>
+    <li>Tell your website's visitors about monitoring in your own privacy policy (we give you a paragraph).</li>
+  </ul>
+  <h2>Active checks and the Computer Misuse Act 1990</h2>
+  <p>We only scan and check domains whose ownership you have proven, and our checks only make the ordinary requests a browser makes. Adding a site you're not authorised for is a breach of these terms and may be a criminal offence; we will remove it and may close the account.</p>
+  <h2>Your data</h2>
+  <p>You own your data. We process visitor and security data as your processor under the <a href="/dpa">DPA</a>, which forms part of these terms. You can export or delete it at any time.</p>
+  <h2>Availability and changes</h2>
+  <p>We aim for the service to be available and accurate, but it can miss attacks and can be interrupted. We may change or end features with reasonable notice.</p>
+  <h2>Liability</h2>
+  <p>To the extent the law allows, we aren't liable for indirect or consequential loss, and our total liability is limited to £100. Nothing limits liability that can't be limited by law.</p>
+  <h2>Ending</h2>
+  <p>You can delete your account at any time. We may suspend accounts that break these terms or the acceptable use policy.</p>
+  <h2>Law</h2>
+  <p>These terms are governed by the laws of England and Wales, and its courts have exclusive jurisdiction.</p>
+</Legal>
