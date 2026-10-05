@@ -1,7 +1,7 @@
 /**
  * HTTPS certificate expiry (SPEC §10). Workers can't read the certificate a
- * site serves, so this asks the public Certificate Transparency logs (crt.sh)
- * for the newest certificate issued for the exact hostname. One site per
+ * site serves, so this asks the public Certificate Transparency logs (crt.sh,
+ * then Cert Spotter) for the newest certificate issued for the exact hostname. One site per
  * minute, so every site daily while there are fewer than 1,440.
  */
 import { eq } from "drizzle-orm";
@@ -11,10 +11,12 @@ import { jobsConfig, type Env } from "../env.ts";
 import { notifyChannels } from "../lib/notify.ts";
 import { siteList } from "./uptime.ts";
 
-export { CT_LOG_URL, latestExpiry } from "@soc/scanner";
+export { CERTSPOTTER_URL, CT_LOG_URL, latestExpiry } from "@soc/scanner";
 
+/** Null when the logs hold no certificate or don't answer: the stored expiry stays. */
 export async function lookupExpiry(domain: string, now: number): Promise<number | null> {
-  return (await lookupCertificate(domain, now))?.expiresAt ?? null;
+  const cert = await lookupCertificate(domain, now).catch(() => null);
+  return cert?.expiresAt ?? null;
 }
 
 const DAY_MS = 86_400_000;

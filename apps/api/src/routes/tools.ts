@@ -136,7 +136,17 @@ export const toolRoutes = new Hono<AppEnv>()
     const r = await checked(c, c.req.valid("json"));
     if (r.error) return r.error;
     const now = Date.now();
-    const cert = await lookupCertificate(r.host, now);
+    const cert = await lookupCertificate(r.host, now).catch(() => undefined);
+    if (cert === undefined) {
+      return c.json(
+        {
+          error:
+            "The public certificate logs aren't answering right now. Try again in a few minutes.",
+          code: "logs_unavailable",
+        },
+        503,
+      );
+    }
     if (!cert) {
       return c.json(
         {

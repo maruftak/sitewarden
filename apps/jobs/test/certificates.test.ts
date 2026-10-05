@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createDb, schema } from "@soc/db";
 import {
   checkCertificate,
+  CERTSPOTTER_URL,
   CT_LOG_URL,
   latestExpiry,
   lookupExpiry,
@@ -42,6 +43,17 @@ describe("latestExpiry", () => {
   test("a failing or odd log answer is no answer", async () => {
     world.http[CT_LOG_URL] = () => new Response("busy", { status: 502 });
     expect(await lookupExpiry("shop.example.com", NOW)).toBeNull();
+    // crt.sh down, Cert Spotter up.
+    world.http[CERTSPOTTER_URL] = () =>
+      Response.json([
+        {
+          dns_names: ["shop.example.com"],
+          not_before: "2026-09-01T00:00:00Z",
+          not_after: "2026-12-01T00:00:00Z",
+        },
+      ]);
+    expect(await lookupExpiry("shop.example.com", NOW)).toBe(Date.UTC(2026, 11, 1));
+    world.http[CERTSPOTTER_URL] = () => new Response("busy", { status: 503 });
     world.http[CT_LOG_URL] = () => new Response("<html>", { status: 200 });
     expect(await lookupExpiry("shop.example.com", NOW)).toBeNull();
   });

@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { CT_LOG_URL, latestCertificate, latestExpiry, lookupCertificate } from "../src/index.ts";
+import {
+  CERTSPOTTER_URL,
+  CertificateLogsUnavailable,
+  CT_LOG_URL,
+  latestCertificate,
+  latestExpiry,
+  lookupCertificate,
+} from "../src/index.ts";
 
 const NOW = Date.parse("2026-10-05T12:00:00Z");
 const entry = (
@@ -70,10 +77,52 @@ describe("lookupCertificate", () => {
     );
   });
 
-  test("an error page or a failed request means unknown, not a crash", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("busy", { status: 502 }));
-    expect(await lookupCertificate("example.com", NOW)).toBeNull();
-    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("network"));
-    expect(await lookupCertificate("example.com", NOW)).toBeNull();
+  test("falls back to Cert Spotter when crt.sh is down, dropping revoked certificates", async () => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("<html>502 Bad Gateway</html>", { status: 502 }))
+      .mockResolvedValueOnce(
+        Response.json([
+          {
+            dns_names: ["*.example.com", "example.com"],
+            issuer: { name: "C=US, O=Let's Encrypt, CN=R12", friendly_name: "Let's Encrypt" },
+            not_before: "2026-08-01T00:00:00Z",
+            not_after: "2026-11-01T00:00:00Z",
+            revoked: false,
+          },
+          {
+            dns_names: ["example.com"],
+            issuer: { name: "revoked" },
+            not_before: "2026-09-01T00:00:00Z",
+            not_after: "2027-06-01T00:00:00Z",
+            revoked: true,
+          },
+          { issuer: null, not_after: "2027-01-01T00:00:00Z" },
+        ]),
+      );
+    expect(await lookupCertificate("www.example.com", NOW)).toEqual({
+      expiresAt: Date.parse("2026-11-01T00:00:00Z"),
+      issuer: "C=US, O=Let's Encrypt, CN=R12",
+      names: ["*.example.com", "example.com"],
+    });
+    const fallback = new URL(String(fetch.mock.calls[1]?.[0]));
+    expect(`${fallback.origin}${fallback.pathname}`).toBe(CERTSPOTTER_URL);
+    expect(fallback.searchParams.get("domain")).toBe("www.example.com");
+    expect(fallback.searchParams.get("match_wildcards")).toBe("true");
+  });
+
+  test("when neither log answers, the certificate is unknown rather than missing", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(new TypeError("network"))
+      .mockResolvedValueOnce(Response.json({ code: "rate_limited" }, { status: 429 }));
+    await expect(lookupCertificate("example.com", NOW)).rejects.toBeInstanceOf(
+      CertificateLogsUnavailable,
+    );
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("<html>", { status: 200 }))
+      .mockResolvedValueOnce(Response.json({ unexpected: true }));
+    await expect(lookupCertificate("example.com", NOW)).rejects.toThrow(
+      "no certificate log answered",
+    );
   });
 });

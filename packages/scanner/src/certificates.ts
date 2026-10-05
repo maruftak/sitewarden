@@ -1,9 +1,16 @@
 /**
- * HTTPS certificates from the public Certificate Transparency logs (crt.sh).
- * Workers can't read the certificate a site serves, so this finds the
- * newest valid certificate issued for the exact hostname.
+ * HTTPS certificates from the public Certificate Transparency logs. Workers
+ * can't read the certificate a site serves, so this finds the newest valid
+ * certificate issued for the exact hostname: crt.sh first, then Cert Spotter,
+ * because crt.sh is often down.
  */
 export const CT_LOG_URL = "https://crt.sh/";
+export const CERTSPOTTER_URL = "https://api.certspotter.com/v1/issuances";
+
+/** Neither log answered: the certificate is unknown, not missing. */
+export class CertificateLogsUnavailable extends Error {
+  override name = "CertificateLogsUnavailable";
+}
 
 export interface CertificateInfo {
   expiresAt: number;
@@ -52,19 +59,48 @@ export function latestCertificate(
 export const latestExpiry = (entries: unknown, domain: string, now: number): number | null =>
   latestCertificate(entries, domain, now)?.expiresAt ?? null;
 
-export async function lookupCertificate(
-  domain: string,
-  now: number,
-): Promise<CertificateInfo | null> {
+async function getJson(url: string): Promise<unknown> {
   try {
-    const url = `${CT_LOG_URL}?q=${encodeURIComponent(domain)}&output=json&exclude=expired`;
     const res = await fetch(url, {
       headers: { accept: "application/json" },
       signal: AbortSignal.timeout(8_000),
     });
-    if (!res.ok) return null;
-    return latestCertificate(await res.json(), domain, now);
+    return res.ok ? await res.json() : undefined;
   } catch {
-    return null;
+    return undefined;
   }
+}
+
+/** Cert Spotter's issuances in crt.sh's shape, revoked ones dropped. */
+function fromCertSpotter(entries: unknown): Record<string, unknown>[] | undefined {
+  if (!Array.isArray(entries)) return undefined;
+  return (entries as Record<string, unknown>[])
+    .filter((e) => e.revoked !== true)
+    .map((e) => ({
+      name_value: Array.isArray(e.dns_names) ? e.dns_names.join("\n") : "",
+      not_before: e.not_before,
+      not_after: e.not_after,
+      issuer_name: (e.issuer as { name?: unknown } | null | undefined)?.name ?? "",
+    }));
+}
+
+/**
+ * The newest valid certificate for `domain`, or null when the logs hold none.
+ * Throws CertificateLogsUnavailable when neither log answers, so an outage is
+ * never reported as a missing certificate.
+ */
+export async function lookupCertificate(
+  domain: string,
+  now: number,
+): Promise<CertificateInfo | null> {
+  const q = encodeURIComponent(domain);
+  const crt = await getJson(`${CT_LOG_URL}?q=${q}&output=json&exclude=expired`);
+  if (Array.isArray(crt)) return latestCertificate(crt, domain, now);
+  const spotter = fromCertSpotter(
+    await getJson(
+      `${CERTSPOTTER_URL}?domain=${q}&match_wildcards=true&expand=dns_names&expand=issuer`,
+    ),
+  );
+  if (spotter) return latestCertificate(spotter, domain, now);
+  throw new CertificateLogsUnavailable("no certificate log answered");
 }

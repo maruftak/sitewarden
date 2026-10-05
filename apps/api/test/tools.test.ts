@@ -87,6 +87,31 @@ describe("free tools", () => {
     expect((await tool("ssl", { host: "shop.example.com", turnstile: "pass" })).status).toBe(404);
   });
 
+  test("certificate from Cert Spotter when crt.sh is down, and an honest answer when both are", async () => {
+    const crt = "https://crt.sh/?q=shop.example.com&output=json&exclude=expired";
+    const spotter =
+      "https://api.certspotter.com/v1/issuances?domain=shop.example.com&match_wildcards=true&expand=dns_names&expand=issuer";
+    net.http[crt] = () => new Response("<html>502 Bad Gateway</html>", { status: 502 });
+    net.http[spotter] = () =>
+      Response.json([
+        {
+          dns_names: ["shop.example.com"],
+          issuer: { name: "C=US, O=Let's Encrypt, CN=YR2" },
+          not_before: "2026-08-22T22:37:53Z",
+          not_after: "2099-11-20T22:37:52Z",
+          revoked: false,
+        },
+      ]);
+    const res = await tool("ssl", { host: "shop.example.com", turnstile: "pass" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ issuer: "C=US, O=Let's Encrypt, CN=YR2" });
+
+    net.http[spotter] = () => new Response("busy", { status: 503 });
+    const down = await tool("ssl", { host: "shop.example.com", turnstile: "pass" });
+    expect(down.status).toBe(503);
+    expect(await down.json()).toMatchObject({ code: "logs_unavailable" });
+  });
+
   test("email security from public DNS", async () => {
     net.dns["shop.example.com"] = { TXT: ["v=spf1 include:_spf.example.net ~all"] };
     net.dns["_dmarc.shop.example.com"] = { TXT: ["v=DMARC1; p=none"] };
