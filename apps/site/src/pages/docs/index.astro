@@ -1,0 +1,25 @@
+---
+import { DOCS, INTEGRATIONS } from "../../data/site";
+import Base from "../../layouts/Base.astro";
+---
+
+<Base
+  title="Docs: connect your website"
+  description="Install the snippet, deploy the edge connector, send events with the Node SDK, and verify alert webhooks."
+  crumbs={[{ name: "Docs", href: "/docs" }]}
+>
+  <p class="eyebrow">Docs</p>
+  <h1>Connect your website</h1>
+  <p class="lede">Three ways in, from a one-line script to full server-side detection. Start with one; add more later.</p>
+  <ul class="cards">
+    {DOCS.map((d) => (
+      <li class="card">
+        <a href={`/docs/${d.slug}`}><h3>{d.h1}</h3><p>{d.description}</p></a>
+      </li>
+    ))}
+  </ul>
+  <h2>By platform</h2>
+  <ul>
+    {INTEGRATIONS.map((i) => <li><a href={`/integrations/${i.slug}`}>{i.name}</a>: {i.method}</li>)}
+  </ul>
+</Base>

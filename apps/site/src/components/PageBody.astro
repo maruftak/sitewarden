@@ -1,0 +1,36 @@
+---
+import type { Page } from "../data/site";
+import Cta from "./Cta.astro";
+
+interface Props {
+  page: Page;
+  eyebrow: string;
+  base: string;
+  related?: Page[];
+}
+const { page, eyebrow, related = [] , base } = Astro.props;
+const links = related.filter((r) => page.related?.includes(r.slug));
+---
+
+<article class="prose">
+  <p class="eyebrow">{eyebrow}</p>
+  <h1>{page.h1}</h1>
+  <p class="lede">{page.intro}</p>
+  {page.sections.map((s) => (
+    <section>
+      <h2>{s.title}</h2>
+      <p>{s.body}</p>
+    </section>
+  ))}
+  {links.length ? (
+    <section>
+      <h2>Related</h2>
+      <ul>
+        {links.map((r) => (
+          <li><a href={`${base}/${r.slug}`}>{r.h1}</a></li>
+        ))}
+      </ul>
+    </section>
+  ) : null}
+</article>
+<Cta />

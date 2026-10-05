@@ -1,0 +1,98 @@
+---
+import Cta from "../../components/Cta.astro";
+import { APP_ORIGIN, TOOLS, type Tool } from "../../data/site";
+import Base from "../../layouts/Base.astro";
+
+export function getStaticPaths() {
+  return TOOLS.map((tool) => ({ params: { slug: tool.slug }, props: { tool } }));
+}
+const { tool } = Astro.props as { tool: Tool };
+const siteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? "1x00000000000000000000AA";
+const needsCaptcha = tool.endpoint !== "user-agent";
+const schema = [
+  {
+    "@type": "WebApplication",
+    name: tool.name,
+    description: tool.description,
+    applicationCategory: "SecurityApplication",
+    operatingSystem: "Any",
+    offers: { "@type": "Offer", price: "0", priceCurrency: "GBP" },
+  },
+];
+---
+
+<Base
+  title={tool.title}
+  description={tool.description}
+  schema={schema}
+  crumbs={[{ name: "Free tools", href: "/tools/security-headers-checker" }, { name: tool.name, href: `/tools/${tool.slug}` }]}
+>
+  {needsCaptcha ? <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer /> : null}
+  <article class="prose">
+    <p class="eyebrow">Free tool</p>
+    <h1>{tool.name}</h1>
+    <p class="lede">{tool.intro}</p>
+    <form class="tool" data-tool={tool.endpoint} data-api={APP_ORIGIN} data-output="result" novalidate>
+      <label for="value">{tool.input.label}</label>
+      <div class="row">
+        <input id="value" name="value" required placeholder={tool.input.placeholder} autocomplete="off" spellcheck="false" />
+        <button class="button" type="submit">Check</button>
+      </div>
+      {needsCaptcha ? <div class="cf-turnstile" data-sitekey={siteKey} data-size="flexible" /> : null}
+    </form>
+    <div id="result" class="result" aria-live="polite"></div>
+    <p class="note">{tool.explain}</p>
+    <h2>Other free tools</h2>
+    <ul>
+      {TOOLS.filter((t) => t.slug !== tool.slug).map((t) => <li><a href={`/tools/${t.slug}`}>{t.name}</a></li>)}
+    </ul>
+  </article>
+  <Cta title="Watch this 24/7, for free" body="We check this and much more every week, and tell you the moment something changes." />
+</Base>
+
+<script>
+  import "../../scripts/tool.ts";
+</script>
+
+<style>
+  .tool {
+    margin: 1.5rem 0;
+    display: grid;
+    gap: 0.6rem;
+    max-width: 40rem;
+  }
+  .tool label {
+    font-weight: 600;
+  }
+  .row {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .row input {
+    flex: 1 1 16rem;
+    min-height: 2.9rem;
+    padding: 0 0.85rem;
+    border-radius: 10px;
+    border: 1px solid var(--rule-strong);
+    background: var(--paper-raised);
+    color: var(--ink);
+    font: inherit;
+  }
+  .result {
+    min-height: 2rem;
+  }
+  .result :global(.big) {
+    font-size: 1.4rem;
+    font-weight: 600;
+  }
+  .result :global(.error) {
+    color: var(--alert);
+  }
+  .result :global(.findings li) {
+    margin: 0.75rem 0;
+  }
+  .result :global(.fix) {
+    color: var(--ink-soft);
+  }
+</style>

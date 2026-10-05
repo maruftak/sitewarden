@@ -1,0 +1,19 @@
+---
+import Legal from "../components/Legal.astro";
+---
+
+<Legal title="Cookie policy" description="This website sets no cookies. The dashboard uses only essential cookies to keep you signed in safely." h1="Cookie policy" path="/cookies" updated="2026-10-05">
+  <h2>This website</h2>
+  <p>Sets no cookies and runs no third-party tracking. We count visits with our own cookie-free monitoring. The free tools use Cloudflare Turnstile to stop abuse, which may process your browser's signals but doesn't set tracking cookies.</p>
+  <h2>The dashboard</h2>
+  <table>
+    <thead><tr><th scope="col">Cookie</th><th scope="col">Purpose</th><th scope="col">Lasts</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">__Host-sa.session_token</td><td>Keeps you signed in (secure, HttpOnly, SameSite=Lax)</td><td>7 days idle, 30 days at most</td></tr>
+      <tr><td class="mono">__Host-sa.*</td><td>Short-lived values during sign-in and two-factor checks</td><td>Minutes</td></tr>
+    </tbody>
+  </table>
+  <p>These are strictly necessary, so they don't need consent. We use no analytics or advertising cookies.</p>
+  <h2>Our customers' websites</h2>
+  <p>Our snippet sets no cookies and stores nothing in visitors' browsers.</p>
+</Legal>

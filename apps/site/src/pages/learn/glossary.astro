@@ -1,0 +1,31 @@
+---
+import { GLOSSARY, LEARN } from "../../data/site";
+import Base from "../../layouts/Base.astro";
+---
+
+<Base title="Website security glossary" description="Plain-English definitions of the security terms you'll meet in alerts: ASN, CSP, DMARC, HSTS, password spraying, SSRF and more." crumbs={[{ name: "Learn", href: "/learn/glossary" }, { name: "Glossary", href: "/learn/glossary" }]}>
+  <p class="eyebrow">Learn</p>
+  <h1>Security words, in plain English</h1>
+  <dl class="glossary">
+    {GLOSSARY.map((g) => (
+      <>
+        <dt id={g.term.toLowerCase().replace(/[^a-z0-9]+/g, "-")}>{g.term}</dt>
+        <dd>{g.definition}</dd>
+      </>
+    ))}
+  </dl>
+  <h2>Read more</h2>
+  <ul>{LEARN.map((l) => <li><a href={`/learn/${l.slug}`}>{l.h1}</a></li>)}</ul>
+</Base>
+
+<style>
+  .glossary dt {
+    font-weight: 600;
+    margin-top: 1.25rem;
+  }
+  .glossary dd {
+    margin: 0.25rem 0 0;
+    max-width: var(--measure);
+    color: var(--ink-soft);
+  }
+</style>

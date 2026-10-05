@@ -1,0 +1,30 @@
+---
+import Base from "../layouts/Base.astro";
+
+interface Props {
+  title: string;
+  description: string;
+  h1: string;
+  path: string;
+  updated: string;
+}
+const { title, description, h1, path, updated } = Astro.props;
+---
+
+<Base title={title} description={description} crumbs={[{ name: h1, href: path }]}>
+  <article class="prose legal">
+    <p class="note draft">
+      Draft for review. This document hasn't been checked by a lawyer yet and will be reviewed
+      before public launch.
+    </p>
+    <h1>{h1}</h1>
+    <p class="eyebrow">Last updated <time datetime={updated}>{updated}</time></p>
+    <slot />
+  </article>
+</Base>
+
+<style>
+  .legal h2 {
+    font-size: 1.35rem;
+  }
+</style>

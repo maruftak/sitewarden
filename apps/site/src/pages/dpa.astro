@@ -1,0 +1,27 @@
+---
+import Legal from "../components/Legal.astro";
+import { PRODUCT } from "../data/site";
+---
+
+<Legal title="Data Processing Agreement" description="SOC Platform's UK GDPR Article 28 data processing terms for the visitor and security data your websites send us." h1="Data Processing Agreement" path="/dpa" updated="2026-10-05">
+  <p>This agreement applies when {PRODUCT} processes personal data on your behalf (UK GDPR Article 28). It is accepted when you create an account and forms part of our <a href="/terms">terms</a>.</p>
+  <h2>Subject matter and duration</h2>
+  <p>Security monitoring and analytics for websites you connect, for as long as you use the service, plus the retention periods below.</p>
+  <h2>Data and data subjects</h2>
+  <p>Visitors to your websites and users of your sites' login pages: IP addresses, user agents, requested paths (queries redacted), country and network, keyed hashes and masked hints of login identifiers, timestamps.</p>
+  <h2>Our obligations</h2>
+  <ul>
+    <li>Process only on your documented instructions: providing the service as configured by you.</li>
+    <li>Ensure everyone processing the data is bound to confidentiality.</li>
+    <li>Apply appropriate security measures (described on our <a href="/security">security page</a>).</li>
+    <li>Use only the <a href="/subprocessors">listed sub-processors</a>, with 30 days' notice of changes and a right to object.</li>
+    <li>Help you respond to data subject requests and with impact assessments.</li>
+    <li>Notify you without undue delay, and within 48 hours, after becoming aware of a personal data breach.</li>
+    <li>Delete the data when the service ends: access ends at once and data is purged within 30 days.</li>
+    <li>Make available the information needed to show compliance, and allow reasonable audits.</li>
+  </ul>
+  <h2>Retention</h2>
+  <p>Raw security events 14 days; incidents 90 days; hourly aggregates and scan results 13 months.</p>
+  <h2>International transfers</h2>
+  <p>Data is stored in the EU. Where a sub-processor processes data elsewhere, the UK International Data Transfer Addendum or an adequacy decision applies.</p>
+</Legal>

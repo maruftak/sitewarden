@@ -8,3 +8,7 @@ coverage/
 !.env.example
 .dev.vars
 .DS_Store
+
+# Astro generated types
+.astro/
+.lighthouseci/

@@ -1,0 +1,17 @@
+---
+import { POSTS } from "../../data/site";
+import Base from "../../layouts/Base.astro";
+---
+
+<Base title="Blog: small-site security" description="Practical security for small business websites: what attacks look like, what to fix first, and monthly attack reports." crumbs={[{ name: "Blog", href: "/blog" }]}>
+  <p class="eyebrow">Blog</p>
+  <h1>Notes from the front line of small-site security</h1>
+  <ul class="cards">
+    {POSTS.map((p) => (
+      <li class="card">
+        <a href={`/blog/${p.slug}`}><h3>{p.title}</h3><p>{p.description}</p></a>
+        <p><time datetime={p.date}>{p.date}</time></p>
+      </li>
+    ))}
+  </ul>
+</Base>

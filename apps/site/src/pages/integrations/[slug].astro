@@ -1,0 +1,43 @@
+---
+import Cta from "../../components/Cta.astro";
+import { INTEGRATIONS, type Integration } from "../../data/site";
+import Base from "../../layouts/Base.astro";
+
+export function getStaticPaths() {
+  return INTEGRATIONS.map((i) => ({ params: { slug: i.slug }, props: { integration: i } }));
+}
+const { integration: i } = Astro.props as { integration: Integration };
+const others = INTEGRATIONS.filter((o) => o.slug !== i.slug);
+---
+
+<Base
+  title={i.title}
+  description={i.description}
+  crumbs={[{ name: "Integrations", href: "/integrations/wordpress" }, { name: i.name, href: `/integrations/${i.slug}` }]}
+>
+  <article class="prose">
+    <p class="eyebrow">Integration · {i.method}</p>
+    <h1>{i.name} security monitoring</h1>
+    <p class="lede">{i.intro}</p>
+    <h2>Set it up</h2>
+    <ol>
+      {i.steps.map((s) => <li>{s}</li>)}
+    </ol>
+    <p class="note">{i.notes}</p>
+    <h2>Other platforms</h2>
+    <ul class="inline-list">
+      {others.map((o) => <li><a href={`/integrations/${o.slug}`}>{o.name}</a></li>)}
+    </ul>
+  </article>
+  <Cta />
+</Base>
+
+<style>
+  .inline-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    list-style: none;
+    padding: 0;
+  }
+</style>

@@ -1,0 +1,44 @@
+---
+import Cta from "../../components/Cta.astro";
+import { DOCS, type Doc } from "../../data/site";
+import Base from "../../layouts/Base.astro";
+
+export function getStaticPaths() {
+  return DOCS.map((doc) => ({ params: { slug: doc.slug }, props: { doc } }));
+}
+const { doc } = Astro.props as { doc: Doc };
+---
+
+<Base
+  title={doc.title}
+  description={doc.description}
+  crumbs={[{ name: "Docs", href: "/docs" }, { name: doc.h1, href: `/docs/${doc.slug}` }]}
+>
+  <article class="prose">
+    <p class="eyebrow">Docs</p>
+    <h1>{doc.h1}</h1>
+    <p class="lede">{doc.intro}</p>
+    {(doc.code ?? []).map((c) => (
+      <figure>
+        <figcaption>{c.label}</figcaption>
+        <pre><code>{c.text}</code></pre>
+      </figure>
+    ))}
+    <h2>Good to know</h2>
+    <ul>
+      {doc.points.map((p) => <li>{p}</li>)}
+    </ul>
+  </article>
+  <Cta />
+</Base>
+
+<style>
+  figure {
+    margin: 1.5rem 0;
+  }
+  figcaption {
+    font-size: 0.9rem;
+    color: var(--ink-soft);
+    margin-bottom: 0.4rem;
+  }
+</style>
