@@ -262,6 +262,11 @@ Owner asked to "just complete the application" (2026-10-04): milestones now run 
 - **Deploy:** staging and production Wrangler environments, `deploy.yml` (staging after green CI on main, production on `v*` tags, off until `DEPLOY_ENABLED`), `docs/deploy.md`.
 - **Security review:** `SECURITY-REVIEW.md`: ASVS L2 by chapter with evidence, fixes made during the build, accepted risks, and the pentest checklist. Fixed on the way: the API's last-resort error handler logged part of each error message, which can quote request data; it now logs the error name only.
 - **E2E:** home page (heading, canonical, JSON-LD, axe), the user-agent tool against the local API, the draft banner on legal pages, the 404 page.
+- **Tried on the owner's sites** (2026-10-05, the free tools through a local API with real DNS):
+  - LetsGoTürkiye: headers A (100). Certificate from Let's Encrypt, 46 days left. No SPF, DMARC, DKIM or MX. robots.txt allows every AI crawler. Next.js on Vercel; DNS at Hostinger.
+  - MenuBangla: headers C (78): no CSP, nosniff, anti-framing, Referrer-Policy or Permissions-Policy. Certificate from Let's Encrypt, 79 days left. No SPF, DMARC or MX. robots.txt allows every AI crawler. React/Vite on Vercel with an Express API on a VPS; DNS on Cloudflare but "DNS only".
+  - crt.sh answered 502 for both, and the certificate tool wrongly said "no certificate". It now falls back to Cert Spotter (ADR 0013).
+- **Caught by the new gates:** Semgrep flagged the deploy workflow's `workflow_run` trigger (a fork could have run code with the deploy secrets); CI now calls the deploy as a reusable workflow. ZAP showed that two Wrangler servers started together race for ports; CI now starts them one at a time.
 
 ### Suite results (local, 2026-10-05)
 

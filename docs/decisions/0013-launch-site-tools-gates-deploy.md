@@ -17,11 +17,12 @@
    - pnpm refuses releases younger than a day (`minimumReleaseAge`), exotic sub-dependencies, and packages whose trust level dropped since the last release (`trustPolicy: no-downgrade`, with three named exceptions for older releases already in the lockfile).
    - The age goes to a week (10080 minutes) on 2026-10-12, once the lockfile's newest packages are that old.
 7. **Deployment is one workflow, off by default.**
-   - `deploy.yml` deploys to staging after CI passes on `main`, and to production on a `v*` tag.
+   - CI calls `deploy.yml`, a reusable workflow, for staging once every job has passed on a push to `main`; a `v*` tag deploys production. There is no `workflow_run` trigger, so a fork's pull request can never run its code with the deploy secrets. Semgrep caught that in the first version.
    - Nothing runs until the owner sets `DEPLOY_ENABLED=true`.
    - Each run applies D1 migrations, deploys the three Workers, builds and deploys both Pages projects, then pings IndexNow on production.
    - Wrangler `env.staging` and `env.production` blocks hold separate D1 databases, KV namespaces and Analytics Engine datasets, with placeholder ids until the account exists. Secrets are set with `wrangler secret put` and never committed.
    - GitHub environments hold the Cloudflare token, so production can require approval. `docs/deploy.md` lists every resource, secret and post-deploy check.
+8. **Certificates come from crt.sh, then Cert Spotter** (free, no key) when crt.sh fails, which it often does: trying the owner's two sites found it returning 502 for both. If neither answers, the free tool says the logs are unavailable (503) and the expiry job keeps the stored date, so an outage never reads as "no certificate". The fallback adds a subrequest only when crt.sh fails.
 
 ## Deviations
 
