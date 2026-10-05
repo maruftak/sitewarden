@@ -216,6 +216,37 @@ describe("auto-block", () => {
     expect(audit.results).toEqual([{ actor_id: "system" }]);
   });
 
+  test("never an address the site's own team signs in from", async () => {
+    const site = await makeSite();
+    const scope = await createDb(env).forOrg(site.orgId).forSite(site.siteId);
+    await scope.insert(schema.ruleOverrides, {
+      ruleId: "WEB-001",
+      enabled: true,
+      params: { autoBlockHours: 24 },
+    });
+    // The owner tests their own site from the office.
+    const userId = newId();
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, '', ?, 1, ?, ?)",
+      ).bind(userId, `${userId}@shop.example`, now, now),
+      env.DB.prepare(
+        "INSERT INTO memberships (org_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)",
+      ).bind(site.orgId, userId, now),
+      env.DB.prepare(
+        "INSERT INTO sessions (id, token, user_id, expires_at, created_at, updated_at, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ).bind(newId(), newId(), userId, now + 86_400_000, now, now, "198.51.100.42"),
+    ]);
+    await signedEvents(site, { events: [sqli("198.51.100.42")] });
+    await runDurableObjectAlarm(monitor(site));
+    expect(await scope.select(schema.lists, {})).toEqual([]);
+    // Anyone else is still blocked.
+    await signedEvents(site, { events: [sqli("198.51.100.43")] });
+    await runDurableObjectAlarm(monitor(site));
+    expect((await scope.select(schema.lists, {})).map((l) => l.value)).toEqual(["198.51.100.43"]);
+  });
+
   test("never a verified search engine, never without opting in", async () => {
     const site = await makeSite();
     const scope = await createDb(env).forOrg(site.orgId).forSite(site.siteId);

@@ -90,6 +90,12 @@ export interface Database {
     create(name: string, ownerUserId: string): Promise<Id>;
     /** Callers must have proven membership of orgId first. */
     get(orgId: string): Promise<Organization | null>;
+    /**
+     * Addresses the org's own members used the dashboard from since `since`
+     * (auto-block never blocks them, SPEC §11). Internal only: never returned
+     * by an API.
+     */
+    memberIps(orgId: string, since: number): Promise<string[]>;
   };
   /** Lookups keyed by the signed-in user, never by tenant. */
   users: {
@@ -174,6 +180,22 @@ export function createDb(env: DbEnv): Database {
           .where(eq(organizations.id, orgId))
           .limit(1);
         return rows[0] ?? null;
+      },
+      async memberIps(orgId, since) {
+        if (!idSchema.safeParse(orgId).success) throw new ScopeError("Invalid org id");
+        const rows = await db
+          .selectDistinct({ ip: session.ipAddress })
+          .from(session)
+          .innerJoin(memberships, eq(memberships.userId, session.userId))
+          .where(
+            and(
+              eq(memberships.orgId, orgId),
+              gte(session.updatedAt, new Date(since)),
+              isNotNull(session.ipAddress),
+            ),
+          )
+          .limit(MAX_MEMBERSHIPS);
+        return rows.flatMap((r) => (r.ip ? [r.ip.toLowerCase()] : []));
       },
     },
     users: {

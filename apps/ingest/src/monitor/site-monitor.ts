@@ -73,6 +73,8 @@ const GUARD_EVERY_MS = 10 * 60_000;
 const OVER_QUOTA_KEEP = 0.1;
 const SEVERITY_RANK: Record<Severity, number> = { low: 0, medium: 1, high: 2, critical: 3 };
 const MAX_TRACKED = 500;
+/** Addresses the team used the dashboard from this recently are never auto-blocked. */
+const MEMBER_IP_WINDOW_MS = 30 * 86_400_000;
 /** Workers AI notes per site per day (free daily allowance, SPEC §11). */
 const AI_DAILY_PER_SITE = 20;
 
@@ -95,6 +97,7 @@ export class SiteMonitor extends DurableObject<Env> {
   private channels: { list: Channel[]; at: number } = { list: [], at: 0 };
   private ai = { day: "", n: 0 };
   private failures = 0;
+  private teamIps: { set: ReadonlySet<string>; at: number } = { set: new Set(), at: 0 };
 
   /** Called by the ingest Worker once per signed batch (never per beacon). */
   async ingest(p: MonitorPayload): Promise<{ matches: number; stored: number }> {
@@ -320,7 +323,8 @@ export class SiteMonitor extends DurableObject<Env> {
   /**
    * Opt-in auto-block (SPEC §11): a rule with autoBlockHours > 0 blocks the
    * source for that long. Never a verified search engine, never an allowlisted
-   * source (they never reach here), never anything but a single address.
+   * source (they never reach here), never an address the org's own members
+   * use, never anything but a single address.
    */
   private async autoBlock(scope: SiteScope, inc: OpenIncident, now: number): Promise<number> {
     const s = inc.snapshot;
@@ -330,6 +334,7 @@ export class SiteMonitor extends DurableObject<Env> {
       ...Object.keys(s.rules).map((r) => this.settings.get(r)?.params.autoBlockHours ?? 0),
     );
     if (!hours) return 0;
+    if ((await this.memberIps(now)).has(s.ip.toLowerCase())) return 0;
     const active = await scope.first(
       schema.lists,
       and(
@@ -361,6 +366,18 @@ export class SiteMonitor extends DurableObject<Env> {
         ts: now,
       });
     return 3;
+  }
+
+  /** Where the org's own members sign in from, refreshed at most once a minute. */
+  private async memberIps(now: number): Promise<ReadonlySet<string>> {
+    if (now - this.teamIps.at > RELOAD_MS) {
+      const list = await createDb(this.env).organizations.memberIps(
+        this.orgId,
+        now - MEMBER_IP_WINDOW_MS,
+      );
+      this.teamIps = { set: new Set(list), at: now };
+    }
+    return this.teamIps.set;
   }
 
   private aiBudget(now: number): boolean {
