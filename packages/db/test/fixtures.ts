@@ -68,6 +68,17 @@ export function fixtureFor(name: OrgTableName): Fixture {
       patch: { score: 10 },
     }),
     rollupsHourly: () => ({ row: { hour: now - (now % 3_600_000) }, patch: { pageviews: 999 } }),
+    invitations: () => ({
+      row: {
+        id: newId(),
+        email: "invitee@example.com",
+        role: "viewer",
+        tokenHash: newId(),
+        invitedBy: newId(),
+        expiresAt: now + 86_400_000,
+      },
+      patch: { role: "analyst" },
+    }),
     auditLog: () => ({
       row: { id: newId(), actorId: newId(), action: "test", ts: now },
       patch: { action: "changed" },

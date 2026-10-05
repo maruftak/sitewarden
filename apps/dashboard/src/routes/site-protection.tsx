@@ -188,6 +188,19 @@ function Lists({
   );
 }
 
+const AUTO_BLOCK = [
+  { hours: 0, label: "Off" },
+  { hours: 1, label: "for 1 hour" },
+  { hours: 24, label: "for 24 hours" },
+  { hours: 168, label: "for 7 days" },
+  { hours: 720, label: "for 30 days" },
+] as const;
+
+/** Only the values that differ from the rule's defaults: a save replaces all of them. */
+function overrides(rule: RuleRow): Record<string, number> {
+  return Object.fromEntries(Object.entries(rule.params).filter(([k, v]) => rule.defaults[k] !== v));
+}
+
 function RuleItem({
   rule,
   orgId,
@@ -203,7 +216,8 @@ function RuleItem({
 }) {
   const { putRule } = useSecurityActions(orgId, siteId);
   const [params, setParams] = useState(rule.params);
-  const tunable = Object.keys(rule.defaults);
+  const tunable = Object.keys(rule.defaults).filter((k) => k !== "autoBlockHours");
+  const canAutoBlock = "autoBlockHours" in rule.defaults;
   return (
     <li className="flex flex-col gap-2 py-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -214,7 +228,11 @@ function RuleItem({
             checked={rule.enabled}
             disabled={!canManage || putRule.isPending || rule.kind === "modifier"}
             onChange={(e) =>
-              putRule.mutate({ ruleId: rule.id, enabled: e.target.checked, params: {} })
+              putRule.mutate({
+                ruleId: rule.id,
+                enabled: e.target.checked,
+                params: overrides(rule),
+              })
             }
           />
           <span className="font-medium">{rule.name}</span>
@@ -223,12 +241,40 @@ function RuleItem({
         <SeverityBadge severity={rule.severity} />
       </div>
       <p className="text-sm text-ink-soft">{rule.explain}</p>
+      {canAutoBlock && canManage ? (
+        <label className="flex flex-wrap items-center gap-2 text-sm">
+          Block the source automatically
+          <select
+            className="min-h-9 rounded-md bg-paper-raised px-2 text-ink ring-1 ring-rule-strong"
+            value={rule.params.autoBlockHours ?? 0}
+            disabled={putRule.isPending}
+            onChange={(e) =>
+              putRule.mutate({
+                ruleId: rule.id,
+                enabled: rule.enabled,
+                params: { ...overrides(rule), autoBlockHours: Number(e.target.value) },
+              })
+            }
+          >
+            {AUTO_BLOCK.map((o) => (
+              <option key={o.hours} value={o.hours}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <span className="sr-only"> for {rule.name}</span>
+        </label>
+      ) : null}
       {expert && canManage && tunable.length ? (
         <form
           className="flex flex-wrap items-end gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            putRule.mutate({ ruleId: rule.id, enabled: rule.enabled, params });
+            putRule.mutate({
+              ruleId: rule.id,
+              enabled: rule.enabled,
+              params: { ...overrides(rule), ...params },
+            });
           }}
         >
           {tunable.map((k) => (

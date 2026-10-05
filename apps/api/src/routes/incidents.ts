@@ -3,9 +3,10 @@ import { and, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { schema } from "@soc/db";
 import { idSchema, INCIDENT_STATUSES, newId } from "@soc/shared";
-import type { AppEnv } from "../context.ts";
+import type { AppContext, AppEnv } from "../context.ts";
 import { audit } from "../lib/audit.ts";
 import { incidentDto } from "../lib/incidents.ts";
+import { indicatorsCsv, indicatorsFrom } from "../lib/iocs.ts";
 import { validate } from "../lib/validate.ts";
 import { requireRole } from "../middleware/session.ts";
 import { requireSite } from "../middleware/site.ts";
@@ -18,6 +19,7 @@ const listQuery = z.object({
 const incidentParam = z.object({ incidentId: idSchema });
 const statusBody = z.object({ status: z.enum(["open", "acknowledged", "resolved"]) }).strict();
 const falsePositiveBody = z.object({ allowlist: z.boolean().default(false) }).strict();
+const exportQuery = z.object({ format: z.enum(["csv", "json"]).default("csv") });
 const EVENTS_PER_INCIDENT = 200;
 const WINDOW_PAD_MS = 30 * 60_000;
 
@@ -28,6 +30,25 @@ function statusFilter(status: z.infer<typeof listQuery>["status"]) {
 }
 
 const byRisk = sql`${schema.incidents.riskScore} desc, ${schema.incidents.lastSeen} desc`;
+
+/** An incident and its events, newest first. Uses the (org, site, ts) key. */
+async function incidentWithEvents(c: AppContext, incidentId: string) {
+  const scope = await c.var.org.scope.forSite(c.var.site.id);
+  const inc = await scope.first(schema.incidents, eq(schema.incidents.id, incidentId));
+  if (!inc) return null;
+  const t = schema.securityEvents;
+  // Only this incident's time window is read.
+  const events = await scope.select(t, {
+    where: and(
+      gte(t.ts, inc.firstSeen - WINDOW_PAD_MS),
+      lte(t.ts, inc.lastSeen),
+      or(eq(t.incidentId, inc.id), eq(t.ip, inc.attackerKey)),
+    ),
+    orderBy: desc(t.ts),
+    limit: EVENTS_PER_INCIDENT,
+  });
+  return { inc, events };
+}
 
 /** The org's queue across all its sites, highest risk first (SPEC §10). */
 export const orgIncidentRoutes = new Hono<AppEnv>().get(
@@ -62,23 +83,9 @@ export const siteIncidentRoutes = new Hono<AppEnv>()
     return c.json({ incidents: rows.map((r) => incidentDto(r, c.var.site.domainDisplay)) });
   })
   .get("/:incidentId", validate("param", incidentParam), async (c) => {
-    const scope = await c.var.org.scope.forSite(c.var.site.id);
-    const inc = await scope.first(
-      schema.incidents,
-      eq(schema.incidents.id, c.req.valid("param").incidentId),
-    );
-    if (!inc) return c.json({ error: "Not found" }, 404);
-    const t = schema.securityEvents;
-    // Uses the (org, site, ts) key: only this incident's time window is read.
-    const events = await scope.select(t, {
-      where: and(
-        gte(t.ts, inc.firstSeen - WINDOW_PAD_MS),
-        lte(t.ts, inc.lastSeen),
-        or(eq(t.incidentId, inc.id), eq(t.ip, inc.attackerKey)),
-      ),
-      orderBy: desc(t.ts),
-      limit: EVENTS_PER_INCIDENT,
-    });
+    const found = await incidentWithEvents(c, c.req.valid("param").incidentId);
+    if (!found) return c.json({ error: "Not found" }, 404);
+    const { inc, events } = found;
     const reputation = /^[0-9a-f:.]+$/i.test(inc.attackerKey)
       ? await c.var.db.ipReputation.get(inc.attackerKey)
       : null;
@@ -110,6 +117,40 @@ export const siteIncidentRoutes = new Hono<AppEnv>()
         : null,
     });
   })
+  .get(
+    "/:incidentId/iocs",
+    validate("param", incidentParam),
+    validate("query", exportQuery),
+    async (c) => {
+      const found = await incidentWithEvents(c, c.req.valid("param").incidentId);
+      if (!found) return c.json({ error: "Not found" }, 404);
+      const { inc, events } = found;
+      const indicators = indicatorsFrom(events);
+      await audit(c, "incident.export", inc.id);
+      const { format } = c.req.valid("query");
+      const name = `incident-${inc.id.slice(0, 8)}-iocs.${format}`;
+      c.header("content-disposition", `attachment; filename="${name}"`);
+      c.header("cache-control", "no-store");
+      if (format === "json") {
+        return c.json({
+          incident: {
+            id: inc.id,
+            title: inc.title,
+            severity: inc.severity,
+            riskScore: inc.riskScore,
+            firstSeen: inc.firstSeen,
+            lastSeen: inc.lastSeen,
+            techniques: inc.techniques,
+            site: c.var.site.domainDisplay,
+          },
+          indicators,
+        });
+      }
+      return c.body(indicatorsCsv(inc.id, indicators), 200, {
+        "content-type": "text/csv; charset=utf-8",
+      });
+    },
+  )
   .post(
     "/:incidentId/status",
     requireRole("analyst"),

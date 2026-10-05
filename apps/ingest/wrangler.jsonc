@@ -6,7 +6,16 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "observability": { "enabled": true },
-  "vars": { "ENVIRONMENT": "development" },
+  // Secrets (ENCRYPTION_KEY, RESEND_API_KEY, TELEGRAM_BOT_TOKEN) go in .dev.vars
+  // locally and `wrangler secret put` when deployed. Workers AI is bound only
+  // in the deployed environments (it has no local mode).
+  "vars": {
+    "ENVIRONMENT": "development",
+    "APP_ORIGIN": "http://localhost:5173",
+    "EMAIL_TRANSPORT": "sink",
+    "EMAIL_FROM": "SOC Platform <alerts@localhost>",
+    "MAIL_SINK_URL": "http://127.0.0.1:8025/mail",
+  },
   "d1_databases": [
     {
       "binding": "DB",

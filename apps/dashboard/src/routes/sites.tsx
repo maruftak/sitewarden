@@ -104,6 +104,13 @@ export function SitesPage() {
               Incidents{open.length ? ` (${open.length})` : ""}
             </Link>
           ) : null}
+          <Link
+            to="/o/$orgId/settings"
+            params={{ orgId }}
+            className="inline-flex min-h-11 items-center rounded-lg px-4 font-medium ring-1 ring-rule-strong hover:ring-ink-faint"
+          >
+            {canManage ? "Alerts and team" : "Team"}
+          </Link>
           {canManage && list.length > 0 ? (
             <AddSiteLink orgId={orgId}>Add a website</AddSiteLink>
           ) : null}

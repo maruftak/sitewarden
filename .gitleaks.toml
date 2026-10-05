@@ -1,0 +1,12 @@
+# gitleaks' default rules, plus one narrow exception: the local E2E start
+# scripts pass fixed, non-secret values ("e2e-...") to Workers that only ever
+# run on 127.0.0.1. Real secrets go in `wrangler secret put` (SPEC §12).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fixed test values in the local E2E start scripts"
+regexTarget = "line"
+regexes = ['''^\s*--var [A-Z_]+:e2e-[A-Za-z0-9-]+''']
+paths = ['''e2e/start-[a-z]+\.sh''']
+condition = "AND"

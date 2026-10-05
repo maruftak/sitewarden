@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api.ts";
 import { useRefreshSession, useSession } from "../lib/session.ts";
+import { pendingInvite } from "../lib/settings.ts";
 import { Button } from "../ui/Button.tsx";
 import { Field } from "../ui/Field.tsx";
 import { PageTitle, Panel } from "../ui/Panel.tsx";
@@ -11,6 +12,9 @@ import { Narrow } from "../ui/Shell.tsx";
 /** Sends people to their org, or asks them to create one. RequireSession wraps this. */
 export function HomePage() {
   const session = useSession();
+  // Signed in to accept an invitation: go back to it.
+  const invite = pendingInvite();
+  if (invite) return <Navigate to="/invite/$token" params={{ token: invite }} />;
   const first = session.data?.memberships[0];
   if (first) return <Navigate to="/o/$orgId" params={{ orgId: first.orgId }} />;
   return <CreateOrg />;

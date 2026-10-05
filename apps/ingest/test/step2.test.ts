@@ -42,6 +42,9 @@ describe("configuration", () => {
     expect(() =>
       ingestConfig({ ...env, ENVIRONMENT: e, DOH_URL: "https://x.test" } as Env),
     ).toThrow("DOH_URL");
+    expect(() =>
+      ingestConfig({ ...env, ENVIRONMENT: e, TELEGRAM_API_URL: "https://t.test" } as Env),
+    ).toThrow("TELEGRAM_API_URL");
     expect(ingestConfig({ ...env, ENVIRONMENT: e } as Env).mirror).toBe(false);
   });
 

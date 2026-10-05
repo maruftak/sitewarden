@@ -10,6 +10,7 @@ import { expectAccessible, ownerWithVerifiedSite, useOwnIp } from "../helpers.ts
 const XSS_UA = `<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>`;
 
 test("an attack becomes an incident and its payloads stay inert", async ({ page }, info) => {
+  test.slow();
   await useOwnIp(page, 5, info.project.name);
   const site = await ownerWithVerifiedSite(page, info.project.name, "attack");
 

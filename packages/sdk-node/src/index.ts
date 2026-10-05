@@ -79,6 +79,11 @@ export function createMonitor(options: ClientOptions): Monitor {
 
   /** Events still being hashed; flush() waits for them so nothing is skipped. */
   const pending = new Set<Promise<void>>();
+  /**
+   * Events join the queue in the order they happened, however long hashing
+   * an identifier takes: "a login that worked after failures" depends on it.
+   */
+  let tail: Promise<void> = Promise.resolve();
 
   function emit(
     type: ServerEventType,
@@ -86,13 +91,19 @@ export function createMonitor(options: ClientOptions): Monitor {
     extra: Partial<ServerEvent>,
     identifier?: string,
   ) {
+    const ts = Date.now();
     const base = req ? describeRequest(req) : { ip: "unknown" };
-    const p = identity(identifier)
-      .then((id) => client.push({ type, ts: Date.now(), ...base, ...extra, ...id } as ServerEvent))
+    const id = identity(identifier);
+    // Handled below, after the events before it; this only marks it as handled.
+    id.catch(() => undefined);
+    const p = tail
+      .then(() => id)
+      .then((ids) => client.push({ type, ts, ...base, ...extra, ...ids } as ServerEvent))
       .catch((err: unknown) =>
         options.onError?.(err instanceof Error ? err : new Error(String(err))),
       )
       .finally(() => pending.delete(p));
+    tail = p;
     pending.add(p);
   }
 

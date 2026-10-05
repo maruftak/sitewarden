@@ -3,11 +3,13 @@ import { RequireSession } from "./ui/Guards.tsx";
 import { Shell } from "./ui/Shell.tsx";
 import { AuditPage } from "./routes/audit.tsx";
 import { HomePage } from "./routes/home.tsx";
+import { InvitePage } from "./routes/invite.tsx";
 import { LoginPage } from "./routes/login.tsx";
 import { MfaPage } from "./routes/mfa.tsx";
 import { PasskeyPromptPage } from "./routes/passkey-prompt.tsx";
 import { RecoverNewFactorPage } from "./routes/recover.tsx";
 import { SecuritySetupPage } from "./routes/security.tsx";
+import { SettingsPage } from "./routes/settings.tsx";
 import { NewSitePage } from "./routes/site-new.tsx";
 import { AttackerPage } from "./routes/attacker.tsx";
 import { IncidentDetailPage } from "./routes/incident-detail.tsx";
@@ -65,6 +67,7 @@ const routes = [
     component: SecuritySetupPage,
   }),
   createRoute({ getParentRoute: () => root, path: "/", component: guarded(HomePage) }),
+  createRoute({ getParentRoute: () => root, path: "/invite/$token", component: InvitePage }),
   createRoute({ getParentRoute: () => root, path: "/o/$orgId", component: guarded(SitesPage) }),
   createRoute({
     getParentRoute: () => root,
@@ -91,6 +94,11 @@ const routes = [
     getParentRoute: () => root,
     path: "/o/$orgId/audit",
     component: guarded(AuditPage),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "/o/$orgId/settings",
+    component: guarded(SettingsPage),
   }),
   createRoute({
     getParentRoute: () => root,

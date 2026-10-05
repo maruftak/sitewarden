@@ -46,7 +46,7 @@ export const RULES: readonly RuleMeta[] = [
       "Block this address",
       "Add rate limiting or a CAPTCHA on the login page",
     ],
-    params: { count: 20, distinct: 10, windowMinutes: 10 },
+    params: { count: 20, distinct: 10, windowMinutes: 10, autoBlockHours: 0 },
   }),
   r({
     id: "AUTH-003",
@@ -201,7 +201,7 @@ export const RULES: readonly RuleMeta[] = [
       "Make sure database queries use parameters",
       "Block this address",
     ],
-    params: {},
+    params: { autoBlockHours: 0 },
   }),
   r({
     id: "WEB-002",
@@ -220,7 +220,7 @@ export const RULES: readonly RuleMeta[] = [
       "Add a Content-Security-Policy header",
       "Block this address",
     ],
-    params: {},
+    params: { autoBlockHours: 0 },
   }),
   r({
     id: "WEB-003",
@@ -236,7 +236,7 @@ export const RULES: readonly RuleMeta[] = [
       expert: "Traversal or wrapper pattern in {{where}}: {{sample}}",
     },
     fixes: ["Keep your software up to date", "Block this address"],
-    params: {},
+    params: { autoBlockHours: 0 },
   }),
   r({
     id: "WEB-004",
@@ -251,7 +251,7 @@ export const RULES: readonly RuleMeta[] = [
       expert: "Shell command pattern in {{where}}: {{sample}}",
     },
     fixes: ["Keep your software up to date", "Block this address"],
-    params: {},
+    params: { autoBlockHours: 0 },
   }),
   r({
     id: "WEB-005",
@@ -270,7 +270,7 @@ export const RULES: readonly RuleMeta[] = [
       "Keep your software up to date",
       "Block outgoing requests to private and cloud-metadata addresses",
     ],
-    params: {},
+    params: { autoBlockHours: 0 },
   }),
   r({
     id: "WEB-006",
@@ -286,7 +286,7 @@ export const RULES: readonly RuleMeta[] = [
       expert: "Template or JNDI expression in {{where}}: {{sample}}",
     },
     fixes: ["Update Java/logging libraries and template engines now", "Block this address"],
-    params: {},
+    params: { autoBlockHours: 0 },
   }),
   r({
     id: "WEB-007",
@@ -338,7 +338,7 @@ export const RULES: readonly RuleMeta[] = [
       expert: "User agent of {{tool}} from {{ip}}.",
     },
     fixes: ["Block this address", "Keep your software up to date"],
-    params: {},
+    params: { autoBlockHours: 0 },
   }),
   r({
     id: "WEB-010",
@@ -353,7 +353,7 @@ export const RULES: readonly RuleMeta[] = [
       expert: "{{count}} not-found responses for {{ip}} in {{window}}.",
     },
     fixes: ["Block this address", "Check that nothing private is reachable without a login"],
-    params: { count: 50, windowMinutes: 5 },
+    params: { count: 50, windowMinutes: 5, autoBlockHours: 0 },
   }),
   r({
     id: "WEB-011",
@@ -372,7 +372,7 @@ export const RULES: readonly RuleMeta[] = [
       "Remove software you don't use",
       "Block this address",
     ],
-    params: {},
+    params: { autoBlockHours: 0 },
   }),
   r({
     id: "WEB-012",
@@ -387,7 +387,7 @@ export const RULES: readonly RuleMeta[] = [
       expert: "{{count}} POSTs to xmlrpc.php from {{ip}} in {{window}}.",
     },
     fixes: ["Turn off XML-RPC if you don't use the WordPress app or Jetpack", "Block this address"],
-    params: { count: 10, windowMinutes: 5 },
+    params: { count: 10, windowMinutes: 5, autoBlockHours: 0 },
   }),
   r({
     id: "WEB-013",
@@ -441,7 +441,7 @@ export const RULES: readonly RuleMeta[] = [
       "Block or rate-limit this address",
       "Turn on your host's or Cloudflare's rate limiting",
     ],
-    params: { count: 300, windowMinutes: 1 },
+    params: { count: 300, windowMinutes: 1, autoBlockHours: 0 },
   }),
   r({
     id: "RATE-002",
@@ -490,7 +490,7 @@ export const RULES: readonly RuleMeta[] = [
       expert: "{{count}} pages in {{window}} from {{ip}} ({{bot}}).",
     },
     fixes: ["Block or rate-limit this bot", "Use robots.txt to ask well-behaved bots to slow down"],
-    params: { count: 60, windowMinutes: 1 },
+    params: { count: 60, windowMinutes: 1, autoBlockHours: 0 },
   }),
   r({
     id: "BOT-002",
@@ -506,7 +506,7 @@ export const RULES: readonly RuleMeta[] = [
       expert: "{{tool}} user agent from {{ip}} failed reverse DNS verification.",
     },
     fixes: ["Block this address; real search engines aren't affected"],
-    params: {},
+    params: { autoBlockHours: 0 },
   }),
   r({
     id: "ADMIN-001",

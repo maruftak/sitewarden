@@ -306,3 +306,69 @@ test("groupCount groups inside the scope only", async () => {
   );
   expect(summed.find((r) => r.type === "auth.login.failure")?.n).toBe(2500);
 });
+
+test("invitations.byTokenHash finds only well-formed, existing tokens", async () => {
+  const orgId = await db().organizations.create("Invites", newId());
+  const hash = "c".repeat(64);
+  const { schema } = await import("../src/index.ts");
+  await db()
+    .forOrg(orgId)
+    .insert(schema.invitations, {
+      id: newId(),
+      email: "x@example.com",
+      role: "viewer",
+      tokenHash: hash,
+      invitedBy: newId(),
+      expiresAt: Date.now() + 1000,
+    });
+  expect(await db().invitations.byTokenHash(hash)).toMatchObject({ orgId, role: "viewer" });
+  expect(await db().invitations.byTokenHash("d".repeat(64))).toBeNull();
+  expect(await db().invitations.byTokenHash("' OR 1=1 --")).toBeNull();
+});
+
+test("emailsFor and recentUserAgents", async () => {
+  const a = await user();
+  const b = await user();
+  const emails = await db().users.emailsFor([a, b, a]);
+  expect(emails.get(a)).toBe(`${a}@example.com`);
+  expect(emails.size).toBe(2);
+  expect((await db().users.emailsFor([])).size).toBe(0);
+  // Past one statement's worth of ids, later users are still found.
+  const unknown = Array.from({ length: 95 }, () => newId());
+  expect((await db().users.emailsFor([...unknown, b])).get(b)).toBe(`${b}@example.com`);
+  const now = Date.now();
+  const mk = async (id: string, ua: string, created: number) =>
+    env.DB.prepare(
+      "INSERT INTO sessions (id, token, user_id, expires_at, created_at, updated_at, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+      .bind(id, id, a, now + 1e6, created, created, ua)
+      .run();
+  const [s1, s2, s3] = [newId(), newId(), newId()];
+  await mk(s1, "Chrome", now - 1000);
+  await mk(s2, "Firefox", now - 100 * 86_400_000);
+  await mk(s3, "Safari", now);
+  expect(await db().users.recentUserAgents(a, s3, now - 90 * 86_400_000)).toEqual(["Chrome"]);
+});
+
+test("memberIps lists where this org's members signed in from, recently, and nobody else's", async () => {
+  const a = await user();
+  const b = await user();
+  const orgA = await db().organizations.create("A", a);
+  await db().organizations.create("B", b);
+  const now = Date.now();
+  const mk = (userId: string, ip: string | null, updated: number) =>
+    env.DB.prepare(
+      "INSERT INTO sessions (id, token, user_id, expires_at, created_at, updated_at, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+      .bind(newId(), newId(), userId, now + 1e6, updated, updated, ip)
+      .run();
+  await mk(a, "203.0.113.10", now);
+  await mk(a, "203.0.113.10", now - 1000);
+  await mk(a, "2001:DB8::1", now);
+  await mk(a, null, now);
+  await mk(a, "203.0.113.11", now - 40 * 86_400_000);
+  await mk(b, "198.51.100.99", now);
+  const ips = await db().organizations.memberIps(orgA, now - 30 * 86_400_000);
+  expect(ips.sort()).toEqual(["2001:db8::1", "203.0.113.10"]);
+  await expect(db().organizations.memberIps("x", 0)).rejects.toThrow("Invalid org id");
+});

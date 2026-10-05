@@ -125,3 +125,27 @@ test("an empty body is fine", async () => {
   });
   expect(await safeFetch("https://example.com/")).toMatchObject({ status: 204, body: "" });
 });
+
+test("POST sends the body and never follows a redirect", async () => {
+  let seen: { method: string; body: string; ct: string | null } | null = null;
+  fakeNet({
+    dns: { "hooks.example.com": PUBLIC },
+    http: {
+      "https://hooks.example.com/in": async (_url, init) => {
+        const req = new Request("https://x", init);
+        seen = { method: req.method, body: await req.text(), ct: req.headers.get("content-type") };
+        return new Response(null, {
+          status: 307,
+          headers: { location: "https://hooks.example.com/elsewhere" },
+        });
+      },
+    },
+  });
+  const res = await safeFetch("https://hooks.example.com/in", {
+    method: "POST",
+    body: '{"a":1}',
+    headers: { "content-type": "application/json" },
+  });
+  expect(res.status).toBe(307);
+  expect(seen).toEqual({ method: "POST", body: '{"a":1}', ct: "application/json" });
+});

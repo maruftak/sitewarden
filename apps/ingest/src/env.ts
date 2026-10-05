@@ -5,6 +5,16 @@ export interface Env {
   ENVIRONMENT: string;
   DEV_TRAFFIC_MIRROR?: string;
   DOH_URL?: string;
+  APP_ORIGIN: string;
+  ENCRYPTION_KEY: string;
+  EMAIL_TRANSPORT: string;
+  EMAIL_FROM: string;
+  RESEND_API_KEY?: string;
+  MAIL_SINK_URL?: string;
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_API_URL?: string;
+  /** Workers AI, bound only when deployed (ADR 0011). */
+  AI?: Ai;
   DB: D1Database;
   /** Analytics Engine dataset "traffic" (SPEC §7). */
   TRAFFIC: AnalyticsEngineDataset;

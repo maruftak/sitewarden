@@ -168,6 +168,31 @@ describe("batching", () => {
   });
 });
 
+describe("ordering", () => {
+  test("events keep the order they happened in, though identifiers take time to hash", async () => {
+    const ingest = fakeIngest();
+    const m = monitorWith(ingest);
+    const req = { method: "POST", url: "/login", headers: { "cf-connecting-ip": "203.0.113.9" } };
+    m.auth({ type: "login.failure", identifier: "a@shop.example", req });
+    m.auth({ type: "login.failure", identifier: "b@shop.example", req });
+    m.request(
+      { method: "GET", url: "/after", headers: req.headers },
+      { status: 200, durationMs: 1 },
+    );
+    m.auth({ type: "login.success", identifier: "c@shop.example", req });
+    await m.flush();
+    const sent = events(ingest.sent[0] as Sent);
+    expect(sent.map((e) => e.type)).toEqual([
+      "auth.login.failure",
+      "auth.login.failure",
+      "request",
+      "auth.login.success",
+    ]);
+    // Each keeps the time it happened, not the time hashing finished.
+    expect(sent.map((e) => e.ts)).toEqual([...sent.map((e) => e.ts)].sort((a, b) => a - b));
+  });
+});
+
 describe("configuration", () => {
   test.each([
     [{ siteKey: "sk_live_x" }, "siteKey"],

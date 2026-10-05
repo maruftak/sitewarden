@@ -39,7 +39,10 @@ export interface RuleMeta {
   owasp: readonly string[];
   explain: { simple: string; expert: string };
   fixes: readonly string[];
-  /** Tunable numbers (rule_overrides.params). */
+  /**
+   * Tunable numbers (rule_overrides.params). autoBlockHours > 0 opts the rule
+   * into auto-blocking its source for that long (SPEC §11).
+   */
   params: Readonly<Record<string, number>>;
 }
 

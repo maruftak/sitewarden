@@ -16,6 +16,8 @@ export default defineConfig({
           EMAIL_TRANSPORT: "sink",
           MAIL_SINK_URL: "https://mail.test/mail",
           DOH_URL: "https://cloudflare-dns.com/dns-query",
+          ENCRYPTION_KEY: "test-encryption-key-test-encryption-key",
+          TELEGRAM_BOT_TOKEN: "123:test",
           GOOGLE_CLIENT_ID: "google-client-id",
           GOOGLE_CLIENT_SECRET: "google-client-secret",
           GITHUB_CLIENT_ID: "github-client-id",

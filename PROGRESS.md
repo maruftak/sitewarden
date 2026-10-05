@@ -13,8 +13,9 @@ Agent-maintained milestone log. See SPEC.md Section 17.
 | MVP Step 1: ingest core     | Done, awaiting review (2026-10-04) | See below          |
 | MVP Step 2: M2 complete     | Done (2026-10-04)                  | See below          |
 | M3 Detection and incidents  | Done (2026-10-04)                  | See below          |
-| M4 Alerts and response      | Not started                        |                    |
-| M2 Ingest and first data    | Not started                        |                    |
+| M4 Alerts and response      | Done (2026-10-05)                  | See below          |
+| M5 Monitoring and reports   | Not started                        |                    |
+| M6 Launch                   | Not started                        |                    |
 
 ## Working values
 
@@ -219,6 +220,23 @@ Owner asked to "just complete the application" (2026-10-04): milestones now run 
 - Detections branch coverage gate 80% (lines/statements/functions 95%).
 - AUTH-007 flags any login from Tor or hosting networks (account roles aren't known).
 - RATE-002 only for server-connected sites until M5 rollups.
+
+## M4 Alerts and response — done
+
+- **Alerts:** ingest sends them from the site monitor (email, Telegram, Slack, Discord, signed webhooks) with per-channel severity, daily digest for medium, quiet hours with time zone and an hourly cap; one alert per incident plus one escalation; high and critical within seconds.
+- **Channels:** add, confirm with a 6-digit code, resend, test, edit routing, pause, remove; settings sealed per row; webhook secret shown once. Dashboard: Settings → Alerts.
+- **Response:** block an attacker from the incident (24 h, 7 days or until removed) with Undo; opt-in auto-block per rule; edge connector block mode (403, allow wins, fails open); copy-paste rules for Cloudflare, Nginx, Apache, ufw and iptables; IOC export (CSV/JSON); AI notes labelled as AI-written (deployed only); block lists refuse your own network.
+- **Team:** members, roles, removal and leaving, invitations by email with a sign-in round trip, last-owner protection. Dashboard: Settings → Team and `/invite/:token`.
+- **Notices:** email on sign-in from a new browser and system.
+- **Resilience:** D1 writes that never ran are retried; a failed monitor flush finishes from an alarm without double alerts (found by a lost incident in main's E2E run). Turning a rule on or off no longer wipes its tuned thresholds.
+- **E2E:** an SDK-sent attack emails the owner exactly once within a minute, then the owner blocks and unblocks the attacker; an invited teammate joins from the email link.
+- ADR 0011.
+
+### Deviations
+
+- Digest, weekly report and budget emails are sent by the M5 jobs Worker; M4 queues digest rows.
+- Telegram needs the operator's bot token (owner item); the option is hidden without it.
+- Copy-paste rules cover ufw and iptables instead of fail2ban (fail2ban needs a jail name we can't know).
 
 ## M2 acceptance check
 

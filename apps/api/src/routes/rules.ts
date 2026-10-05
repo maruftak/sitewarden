@@ -12,7 +12,7 @@ import { requireSite } from "../middleware/site.ts";
 const putBody = z
   .object({
     enabled: z.boolean(),
-    params: z.record(z.string(), z.number().int().min(1).max(100_000)).default({}),
+    params: z.record(z.string(), z.number().int().min(0).max(100_000)).default({}),
   })
   .strict();
 
@@ -48,6 +48,11 @@ export const ruleRoutes = new Hono<AppEnv>()
     if (!meta || meta.kind === "modifier") return c.json({ error: "Not found" }, 404);
     const { enabled, params } = c.req.valid("json");
     const unknown = Object.keys(params).filter((k) => !(k in meta.params));
+    const zero = Object.entries(params).find(([k, v]) => v === 0 && k !== "autoBlockHours");
+    if (zero) return c.json({ error: `${zero[0]} must be at least 1`, code: "invalid_input" }, 400);
+    if ((params.autoBlockHours ?? 0) > 24 * 30) {
+      return c.json({ error: "Auto-block for at most 30 days", code: "invalid_input" }, 400);
+    }
     if (unknown.length) {
       return c.json(
         { error: `${meta.id} has no setting called ${unknown[0]}`, code: "invalid_input" },

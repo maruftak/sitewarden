@@ -17,6 +17,11 @@ type ScopeKeys = "orgId" | "siteId";
 export type ScopedInsert<T extends OrgTable> = Omit<T["$inferInsert"], ScopeKeys>;
 export type ScopedUpdate<T extends OrgTable> = Partial<Omit<T["$inferInsert"], ScopeKeys>>;
 
+export interface InsertOptions {
+  /** Skip rows whose key already exists, so a retried write can't fail or duplicate. */
+  ignoreExisting?: boolean;
+}
+
 export interface SelectOptions {
   where?: SQL;
   orderBy?: SQL | AnySQLiteColumn;
@@ -131,6 +136,7 @@ abstract class BaseScope<TBase extends OrgTable> {
   async insert<T extends TBase>(
     table: T,
     values: NoInfer<ScopedInsert<T> | ScopedInsert<T>[]>,
+    options: InsertOptions = {},
   ): Promise<void> {
     const list = Array.isArray(values) ? values : [values];
     if (list.length === 0) return;
@@ -139,9 +145,10 @@ abstract class BaseScope<TBase extends OrgTable> {
     const perStatement = Math.max(1, Math.floor(MAX_BOUND_PARAMS / columns));
     const statements = [];
     for (let i = 0; i < scoped.length; i += perStatement) {
-      statements.push(
-        this.db.insert(table as SQLiteTable).values(scoped.slice(i, i + perStatement) as never),
-      );
+      const insert = this.db
+        .insert(table as SQLiteTable)
+        .values(scoped.slice(i, i + perStatement) as never);
+      statements.push(options.ignoreExisting ? insert.onConflictDoNothing() : insert);
     }
     const [first, ...rest] = statements;
     if (first) await this.db.batch([first, ...rest]);

@@ -7,6 +7,7 @@ import { isIp, STATUS_LABEL, useIncident, useSecurityActions } from "../lib/secu
 import { useCanManage, useSite } from "../lib/site.ts";
 import { useSession } from "../lib/session.ts";
 import { Banner } from "../ui/Banner.tsx";
+import { AiNote, IncidentResponse } from "../ui/IncidentResponse.tsx";
 import { Button } from "../ui/Button.tsx";
 import { ApiErrorView, Loading } from "../ui/Guards.tsx";
 import { Panel } from "../ui/Panel.tsx";
@@ -118,6 +119,10 @@ export function IncidentDetailPage() {
           </ul>
         </Panel>
       </div>
+
+      {i.aiSummary ? <AiNote text={i.aiSummary} /> : null}
+
+      <IncidentResponse orgId={orgId} siteId={siteId} incident={i} canManage={canManage} />
 
       {canAct ? (
         <Panel className="flex flex-col gap-4">

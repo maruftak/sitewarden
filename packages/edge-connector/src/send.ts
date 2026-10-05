@@ -23,27 +23,37 @@ export interface SendConfig {
 
 export const MAX_BATCH = 100;
 
+/** Headers that prove a request comes from this site (SPEC §6, ADR 0008). */
+export async function signedHeaders(
+  cfg: SendConfig,
+  body: string,
+  now = Date.now(),
+): Promise<Record<string, string>> {
+  const key = hex(await crypto.subtle.digest("SHA-256", enc.encode(cfg.secretKey)));
+  const timestamp = String(now);
+  return {
+    "x-source": "edge",
+    "x-site-key": cfg.siteKey,
+    "x-timestamp": timestamp,
+    "x-signature": await hmac(key, `${timestamp}.${body}`),
+  };
+}
+
+export const ingestBase = (cfg: SendConfig) => cfg.ingestUrl.replace(/\/+$/, "");
+
 /**
- * Posts events signed, 100 per request (SPEC §6: signing key = SHA-256 of the
- * secret, ADR 0008). Returns the events that could not be delivered.
+ * Posts events signed, 100 per request (signing key = SHA-256 of the secret).
+ * Returns the events that could not be delivered.
  */
 export async function sendEvents(cfg: SendConfig, events: ServerEvent[]): Promise<ServerEvent[]> {
-  const key = hex(await crypto.subtle.digest("SHA-256", enc.encode(cfg.secretKey)));
   const failed: ServerEvent[] = [];
   for (let i = 0; i < events.length; i += MAX_BATCH) {
     const batch = events.slice(i, i + MAX_BATCH);
     const body = JSON.stringify({ events: batch });
-    const timestamp = String(Date.now());
     try {
-      const res = await fetch(`${cfg.ingestUrl.replace(/\/+$/, "")}/v1/events`, {
+      const res = await fetch(`${ingestBase(cfg)}/v1/events`, {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-source": "edge",
-          "x-site-key": cfg.siteKey,
-          "x-timestamp": timestamp,
-          "x-signature": await hmac(key, `${timestamp}.${body}`),
-        },
+        headers: { "content-type": "application/json", ...(await signedHeaders(cfg, body)) },
         body,
         signal: AbortSignal.timeout(10_000),
       });

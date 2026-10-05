@@ -2,9 +2,9 @@ import { Hono } from "hono";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { schema } from "@soc/db";
-import { cleanListValue } from "@soc/detections";
+import { cleanListValue, matchesEntry } from "@soc/detections";
 import { idSchema, newId } from "@soc/shared";
-import type { AppEnv } from "../context.ts";
+import { clientIp, type AppContext, type AppEnv } from "../context.ts";
 import { audit } from "../lib/audit.ts";
 import { validate } from "../lib/validate.ts";
 import { requireRole } from "../middleware/session.ts";
@@ -22,6 +22,12 @@ const addBody = z
     expires: z.enum(["1h", "24h", "7d", "never"]).default("never"),
   })
   .strict();
+
+/** The caller's own network, as Cloudflare sees it. */
+function caller(c: AppContext) {
+  const cf = (c.req.raw as { cf?: { asn?: number; country?: string } }).cf;
+  return { ip: clientIp(c), asn: cf?.asn, country: cf?.country };
+}
 
 /** Allow and block lists per site (SPEC §7, §9.5, §11). */
 export const listRoutes = new Hono<AppEnv>()
@@ -55,6 +61,16 @@ export const listRoutes = new Hono<AppEnv>()
         { error: `That isn't a valid ${body.match.replace("_", " ")}`, code: "invalid_input" },
         400,
       );
+    // Blocking yourself would lock you out of your own website.
+    if (body.kind === "block" && matchesEntry(caller(c), { match: body.match, value })) {
+      return c.json(
+        {
+          error: "That would block you too: it matches the network you're using right now.",
+          code: "self_block",
+        },
+        409,
+      );
+    }
     const scope = await c.var.org.scope.forSite(c.var.site.id);
     if ((await scope.count(schema.lists)) >= MAX_ENTRIES) {
       return c.json(

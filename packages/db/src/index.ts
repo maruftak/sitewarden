@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
 import { drizzle, type DrizzleD1Database } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -8,6 +8,7 @@ import {
   AUTH_SCHEMA,
   auditLog,
   backupCodes,
+  invitations,
   ipReputation,
   memberships,
   organizations,
@@ -17,6 +18,7 @@ import {
   user,
 } from "./schema.ts";
 import { createDevTraffic, type DevTraffic } from "./dev-traffic.ts";
+import { withRetry } from "./retry.ts";
 import { OrgScope, ScopeError } from "./scoped.ts";
 
 export * as schema from "./schema.ts";
@@ -41,6 +43,7 @@ export type Organization = typeof organizations.$inferSelect;
 export type IpReputation = typeof ipReputation.$inferSelect;
 export type Site = typeof sites.$inferSelect;
 export type Incident = typeof incidents.$inferSelect;
+export type Invitation = typeof invitations.$inferSelect;
 export type SecurityEvent = typeof securityEvents.$inferSelect;
 
 export interface UserMembership {
@@ -87,6 +90,12 @@ export interface Database {
     create(name: string, ownerUserId: string): Promise<Id>;
     /** Callers must have proven membership of orgId first. */
     get(orgId: string): Promise<Organization | null>;
+    /**
+     * Addresses the org's own members used the dashboard from since `since`
+     * (auto-block never blocks them, SPEC §11). Internal only: never returned
+     * by an API.
+     */
+    memberIps(orgId: string, since: number): Promise<string[]>;
   };
   /** Lookups keyed by the signed-in user, never by tenant. */
   users: {
@@ -101,6 +110,10 @@ export interface Database {
     replaceBackupCodes(userId: string, codeHashes: string[]): Promise<void>;
     /** Marks one unused code as used. True only for the single caller that consumed it. */
     consumeBackupCode(userId: string, codeHash: string): Promise<boolean>;
+    /** Emails for the given users (team pages). At most 200 ids. */
+    emailsFor(userIds: string[]): Promise<Map<string, string>>;
+    /** User agents of the user's other sessions created since `since` (new-device notices). */
+    recentUserAgents(userId: string, exceptSessionId: string, since: number): Promise<string[]>;
     /** Other owners of the user's orgs, deduplicated. Empty when the user is the only owner. */
     otherOwnerEmails(userId: string): Promise<string[]>;
     /**
@@ -109,6 +122,10 @@ export interface Database {
      * Returns how many orgs were written to.
      */
     auditAccountEvent(userId: string, event: AccountEvent): Promise<number>;
+  };
+  /** Invitation lookup by its (hashed) token: the token selects the tenant. */
+  invitations: {
+    byTokenHash(tokenHash: string): Promise<Invitation | null>;
   };
   /** Key lookup for the ingest Worker. The key itself selects the tenant. */
   ingest: {
@@ -137,11 +154,13 @@ const REPUTATION_WINDOW_MS = 7 * 86_400_000;
 const REPUTATION_PER_SIGHTING = 25;
 /** Owners notified on account recovery. Bounds email use and per-invocation subrequests. */
 const MAX_RECOVERY_CONTACTS = 20;
-/** D1 allows 100 bound parameters per statement; an audit row binds 7. */
+/** D1 allows 100 bound parameters per statement. */
+const IDS_PER_STATEMENT = 90;
+/** An audit row binds 7. */
 const AUDIT_ROWS_PER_STATEMENT = 14;
 
 export function createDb(env: DbEnv): Database {
-  const db: DrizzleD1Database = drizzle(env.DB);
+  const db: DrizzleD1Database = drizzle(withRetry(env.DB));
   return {
     forOrg: (orgId) => new OrgScope(db, orgId),
     organizations: {
@@ -161,6 +180,22 @@ export function createDb(env: DbEnv): Database {
           .where(eq(organizations.id, orgId))
           .limit(1);
         return rows[0] ?? null;
+      },
+      async memberIps(orgId, since) {
+        if (!idSchema.safeParse(orgId).success) throw new ScopeError("Invalid org id");
+        const rows = await db
+          .selectDistinct({ ip: session.ipAddress })
+          .from(session)
+          .innerJoin(memberships, eq(memberships.userId, session.userId))
+          .where(
+            and(
+              eq(memberships.orgId, orgId),
+              gte(session.updatedAt, new Date(since)),
+              isNotNull(session.ipAddress),
+            ),
+          )
+          .limit(MAX_MEMBERSHIPS);
+        return rows.flatMap((r) => (r.ip ? [r.ip.toLowerCase()] : []));
       },
     },
     users: {
@@ -230,6 +265,33 @@ export function createDb(env: DbEnv): Database {
           .run();
         return res.meta.changes === 1;
       },
+      async emailsFor(userIds) {
+        const ids = [...new Set(userIds)].slice(0, MAX_MEMBERSHIPS);
+        const chunks: string[][] = [];
+        for (let i = 0; i < ids.length; i += IDS_PER_STATEMENT) {
+          chunks.push(ids.slice(i, i + IDS_PER_STATEMENT));
+        }
+        const results = await Promise.all(
+          chunks.map((chunk) =>
+            db.select({ id: user.id, email: user.email }).from(user).where(inArray(user.id, chunk)),
+          ),
+        );
+        return new Map(results.flat().map((r) => [r.id, r.email]));
+      },
+      async recentUserAgents(userId, exceptSessionId, since) {
+        const rows = await db
+          .select({ ua: session.userAgent })
+          .from(session)
+          .where(
+            and(
+              eq(session.userId, userId),
+              ne(session.id, exceptSessionId),
+              gte(session.createdAt, new Date(since)),
+            ),
+          )
+          .limit(50);
+        return rows.map((r) => r.ua ?? "");
+      },
       async otherOwnerEmails(userId) {
         const mine = alias(memberships, "mine");
         const myOrgs = db.select({ orgId: mine.orgId }).from(mine).where(eq(mine.userId, userId));
@@ -276,6 +338,17 @@ export function createDb(env: DbEnv): Database {
       },
     },
     devTraffic: createDevTraffic(db),
+    invitations: {
+      async byTokenHash(tokenHash) {
+        if (!/^[0-9a-f]{64}$/.test(tokenHash)) return null;
+        const [row] = await db
+          .select()
+          .from(invitations)
+          .where(eq(invitations.tokenHash, tokenHash))
+          .limit(1);
+        return row ?? null;
+      },
+    },
     ingest: {
       async siteByPublicKey(publicKey) {
         const [row] = await db
@@ -359,5 +432,5 @@ export function createDb(env: DbEnv): Database {
 
 /** Better Auth database adapter. Lives here so only packages/db touches the raw binding. */
 export function createAuthAdapter(env: DbEnv): ReturnType<typeof drizzleAdapter> {
-  return drizzleAdapter(drizzle(env.DB), { provider: "sqlite", schema: AUTH_SCHEMA });
+  return drizzleAdapter(drizzle(withRetry(env.DB)), { provider: "sqlite", schema: AUTH_SCHEMA });
 }

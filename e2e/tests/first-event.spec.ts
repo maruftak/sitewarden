@@ -18,6 +18,8 @@ test("snippet from the Connect page brings the first visit into the dashboard", 
   browser,
   browserName,
 }, info) => {
+  // Full onboarding plus the waiting screen's 10 s poll; WebKit needs the room.
+  test.slow();
   await useOwnIp(page, 4, info.project.name);
   const { domain } = await ownerWithVerifiedSite(page, info.project.name);
 

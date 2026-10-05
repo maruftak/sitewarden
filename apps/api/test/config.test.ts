@@ -13,6 +13,7 @@ const base = {
   EMAIL_TRANSPORT: "sink",
   EMAIL_FROM: "SOC <no-reply@app.test>",
   MAIL_SINK_URL: "https://mail.test/mail",
+  ENCRYPTION_KEY: "k".repeat(32),
 } as unknown as Env;
 
 const deployed = {
@@ -48,6 +49,8 @@ describe("configuration", () => {
 
   test.each([
     [{ BETTER_AUTH_SECRET: "short" }, "at least 32"],
+    [{ ENCRYPTION_KEY: "short" }, "ENCRYPTION_KEY must be at least 32"],
+    [{ ENCRYPTION_KEY: undefined }, "Invalid"],
     [{ ENVIRONMENT: "dev" }, "Invalid"],
     [{ EMAIL_TRANSPORT: "resend" }, "RESEND_API_KEY is required"],
     [{ MAIL_SINK_URL: undefined }, "MAIL_SINK_URL is required"],
@@ -59,6 +62,7 @@ describe("configuration", () => {
     [{ EMAIL_TRANSPORT: "sink", MAIL_SINK_URL: "https://m.test" }, "via resend"],
     [{ TURNSTILE_VERIFY_URL: "https://t.test" }, "TURNSTILE_VERIFY_URL"],
     [{ DOH_URL: "https://d.test" }, "DOH_URL"],
+    [{ TELEGRAM_API_URL: "https://t.test" }, "TELEGRAM_API_URL"],
     [{ APP_ORIGIN: "http://app.test" }, "must be https"],
   ])("refuses test seams when deployed: %o", (overrides, message) => {
     expect(errorOf(overrides, deployed)).toContain(message);

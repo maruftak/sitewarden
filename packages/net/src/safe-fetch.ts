@@ -18,6 +18,10 @@ export interface SafeFetchOptions {
   timeoutMs?: number;
   maxBytes?: number;
   maxRedirects?: number;
+  /** POST and friends never follow redirects (the body must not be replayed elsewhere). */
+  method?: "GET" | "POST";
+  body?: string;
+  headers?: Record<string, string>;
 }
 
 export interface SafeFetchResult {
@@ -87,12 +91,19 @@ export async function safeFetch(
       throw new UnsafeTargetError("Redirect to another host");
     await assertPublicHost(url.hostname, opts.dohUrl);
 
+    const method = opts.method ?? "GET";
     const res = await fetch(url, {
+      method,
       redirect: "manual",
       signal,
-      headers: { "user-agent": USER_AGENT, accept: "text/html,text/plain;q=0.9,*/*;q=0.1" },
+      body: method === "GET" ? undefined : opts.body,
+      headers: {
+        "user-agent": USER_AGENT,
+        accept: "text/html,text/plain;q=0.9,*/*;q=0.1",
+        ...opts.headers,
+      },
     });
-    if (res.status >= 300 && res.status < 400) {
+    if (res.status >= 300 && res.status < 400 && method === "GET") {
       const location = res.headers.get("location");
       await res.body?.cancel();
       if (!location) throw new UnsafeTargetError("Redirect without location");

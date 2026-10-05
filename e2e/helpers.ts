@@ -52,9 +52,10 @@ export async function skipPasskeyPrompt(page: Page): Promise<void> {
 
 export async function expectAccessible(page: Page): Promise<void> {
   // Measure the settled page, not a frame of the entrance animation.
-  // Infinite animations (a "waiting" pulse) never finish, so skip them.
+  // Infinite animations (a "waiting" pulse) never finish, so skip them; a
+  // transition cancelled by a re-render rejects, which is fine too.
   await page.evaluate(() =>
-    Promise.all(
+    Promise.allSettled(
       document
         .getAnimations()
         .filter((a) => a.effect?.getTiming().iterations !== Infinity)
