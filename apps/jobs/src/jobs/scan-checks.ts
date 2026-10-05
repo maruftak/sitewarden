@@ -5,6 +5,7 @@
  * reads is attacker-influenced text; it only ever ends up in findings as
  * plain strings, and only short excerpts.
  */
+import { scanGrade, type ScanGrade } from "@soc/shared";
 export type FindingSeverity = "critical" | "high" | "medium" | "low" | "info";
 
 export interface Finding {
@@ -17,7 +18,7 @@ export interface Finding {
   fix: string;
 }
 
-export type Grade = "A" | "B" | "C" | "D" | "F";
+export type Grade = ScanGrade;
 
 const PENALTY: Record<FindingSeverity, number> = {
   critical: 40,
@@ -33,13 +34,7 @@ export function score(findings: readonly Finding[]): number {
   return Math.max(0, 100 - findings.reduce((sum, f) => sum + PENALTY[f.severity], 0));
 }
 
-export function grade(points: number): Grade {
-  if (points >= 90) return "A";
-  if (points >= 80) return "B";
-  if (points >= 70) return "C";
-  if (points >= 60) return "D";
-  return "F";
-}
+export const grade = scanGrade;
 
 /** Plain http should send visitors to https. */
 export function httpsRedirect(

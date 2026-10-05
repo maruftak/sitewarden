@@ -14,6 +14,8 @@
       "migrations_dir": "../../packages/db/migrations",
     },
   ],
+  // Shared with ingest and jobs: "scan now" requests and budget flags.
+  "kv_namespaces": [{ "binding": "INTEL", "id": "11111111111111111111111111111111" }],
   "durable_objects": {
     "bindings": [{ "name": "RATE_LIMITER", "class_name": "RateLimiter" }],
   },

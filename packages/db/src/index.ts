@@ -11,6 +11,7 @@ import {
   invitations,
   ipReputation,
   memberships,
+  notificationChannels,
   organizations,
   passkey,
   session,
@@ -61,6 +62,19 @@ export interface UserMembership {
   role: Role;
 }
 
+export interface AccountExport {
+  user: { id: string; email: string; name: string; emailVerified: boolean; createdAt: number };
+  memberships: UserMembership[];
+  sessions: {
+    createdAt: number;
+    lastActiveAt: number;
+    ipAddress: string | null;
+    userAgent: string | null;
+  }[];
+  passkeys: { name: string | null; deviceType: string; createdAt: number | null }[];
+  twoFactorEnabled: boolean;
+}
+
 export interface FactorSummary {
   totp: boolean;
   passkeys: number;
@@ -105,6 +119,14 @@ export interface Database {
      * by an API.
      */
     memberIps(orgId: string, since: number): Promise<string[]>;
+    /** Owner and admin settings. Callers must have proven membership first. */
+    update(orgId: string, values: { name?: string; weeklyReport?: boolean }): Promise<void>;
+    /**
+     * Deletes a workspace (SPEC §12): access ends at once (members,
+     * invitations, channels and sites go now, so keys stop working); the jobs
+     * Worker purges everything else in chunks.
+     */
+    markDeleted(orgId: string, now: number): Promise<void>;
   };
   /** Lookups keyed by the signed-in user, never by tenant. */
   users: {
@@ -123,6 +145,10 @@ export interface Database {
     emailsFor(userIds: string[]): Promise<Map<string, string>>;
     /** User agents of the user's other sessions created since `since` (new-device notices). */
     recentUserAgents(userId: string, exceptSessionId: string, since: number): Promise<string[]>;
+    /** What we hold about the user themselves, for a data export (UK GDPR art. 15 and 20). */
+    exportData(userId: string): Promise<AccountExport>;
+    /** Removes the user; sessions, passkeys, factors and backup codes go with them. */
+    deleteAccount(userId: string): Promise<void>;
     /** Other owners of the user's orgs, deduplicated. Empty when the user is the only owner. */
     otherOwnerEmails(userId: string): Promise<string[]>;
     /**
@@ -170,6 +196,14 @@ const AUDIT_ROWS_PER_STATEMENT = 14;
 
 export function createDb(env: DbEnv): Database {
   const db: DrizzleD1Database = drizzle(withRetry(env.DB));
+  const membershipsOf = (userId: string): Promise<UserMembership[]> =>
+    db
+      .select({ orgId: memberships.orgId, orgName: organizations.name, role: memberships.role })
+      .from(memberships)
+      .innerJoin(organizations, eq(organizations.id, memberships.orgId))
+      .where(eq(memberships.userId, userId))
+      .orderBy(asc(organizations.name))
+      .limit(MAX_MEMBERSHIPS);
   return {
     forOrg: (orgId) => new OrgScope(db, orgId),
     organizations: {
@@ -190,6 +224,22 @@ export function createDb(env: DbEnv): Database {
           .limit(1);
         return rows[0] ?? null;
       },
+      async update(orgId, values) {
+        if (!idSchema.safeParse(orgId).success) throw new ScopeError("Invalid org id");
+        const set = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined));
+        if (!Object.keys(set).length) return;
+        await db.update(organizations).set(set).where(eq(organizations.id, orgId));
+      },
+      async markDeleted(orgId, now) {
+        if (!idSchema.safeParse(orgId).success) throw new ScopeError("Invalid org id");
+        await db.batch([
+          db.update(organizations).set({ deletedAt: now }).where(eq(organizations.id, orgId)),
+          db.delete(memberships).where(eq(memberships.orgId, orgId)),
+          db.delete(invitations).where(eq(invitations.orgId, orgId)),
+          db.delete(notificationChannels).where(eq(notificationChannels.orgId, orgId)),
+          db.delete(sites).where(eq(sites.orgId, orgId)),
+        ]);
+      },
       async memberIps(orgId, since) {
         if (!idSchema.safeParse(orgId).success) throw new ScopeError("Invalid org id");
         const rows = await db
@@ -208,15 +258,62 @@ export function createDb(env: DbEnv): Database {
       },
     },
     users: {
-      async memberships(userId) {
-        return db
-          .select({ orgId: memberships.orgId, orgName: organizations.name, role: memberships.role })
-          .from(memberships)
-          .innerJoin(organizations, eq(organizations.id, memberships.orgId))
-          .where(eq(memberships.userId, userId))
-          .orderBy(asc(organizations.name))
-          .limit(MAX_MEMBERSHIPS);
+      async exportData(userId) {
+        const [[u], orgs, sessions, keys] = await Promise.all([
+          db.select().from(user).where(eq(user.id, userId)).limit(1),
+          membershipsOf(userId),
+          db
+            .select({
+              createdAt: session.createdAt,
+              updatedAt: session.updatedAt,
+              ipAddress: session.ipAddress,
+              userAgent: session.userAgent,
+            })
+            .from(session)
+            .where(eq(session.userId, userId))
+            .limit(MAX_MEMBERSHIPS),
+          db
+            .select({
+              name: passkey.name,
+              deviceType: passkey.deviceType,
+              createdAt: passkey.createdAt,
+            })
+            .from(passkey)
+            .where(eq(passkey.userId, userId))
+            .limit(MAX_MEMBERSHIPS),
+        ]);
+        if (!u) throw new ScopeError("Unknown user");
+        return {
+          user: {
+            id: u.id,
+            email: u.email,
+            name: u.name,
+            emailVerified: Boolean(u.emailVerified),
+            createdAt: new Date(u.createdAt).getTime(),
+          },
+          memberships: orgs,
+          sessions: sessions.map((x) => ({
+            createdAt: new Date(x.createdAt).getTime(),
+            lastActiveAt: new Date(x.updatedAt).getTime(),
+            ipAddress: x.ipAddress,
+            userAgent: x.userAgent,
+          })),
+          passkeys: keys.map((k) => ({
+            name: k.name,
+            deviceType: k.deviceType,
+            createdAt: k.createdAt ? new Date(k.createdAt).getTime() : null,
+          })),
+          twoFactorEnabled: Boolean(u.twoFactorEnabled),
+        };
       },
+      async deleteAccount(userId) {
+        // Memberships have no foreign key to users (they belong to the org's data).
+        await db.batch([
+          db.delete(memberships).where(eq(memberships.userId, userId)),
+          db.delete(user).where(eq(user.id, userId)),
+        ]);
+      },
+      memberships: membershipsOf,
       async hasStrongFactor(userId) {
         const [u] = await db
           .select({ totp: user.twoFactorEnabled })

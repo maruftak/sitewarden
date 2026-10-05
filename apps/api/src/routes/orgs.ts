@@ -12,6 +12,8 @@ import { attackerRoutes } from "./attackers.ts";
 import { channelRoutes } from "./channels.ts";
 import { orgIncidentRoutes } from "./incidents.ts";
 import { invitationRoutes, memberRoutes } from "./members.ts";
+import { reportRoutes } from "./reports.ts";
+import { workspaceRoutes } from "./workspace.ts";
 import { siteRoutes } from "./sites.ts";
 
 const createOrgSchema = z.object({ name: z.string().trim().min(1).max(80) }).strict();
@@ -60,4 +62,6 @@ export const orgRoutes = new Hono<AppEnv>()
   .route("/:orgId/attackers", attackerRoutes)
   .route("/:orgId/channels", channelRoutes)
   .route("/:orgId/members", memberRoutes)
-  .route("/:orgId/invitations", invitationRoutes);
+  .route("/:orgId/invitations", invitationRoutes)
+  .route("/:orgId/reports", reportRoutes)
+  .route("/:orgId", workspaceRoutes);

@@ -3,6 +3,8 @@ import type { RateLimiter } from "./rate-limiter.ts";
 
 export interface Env {
   DB: D1Database;
+  /** Platform intel shared with ingest and jobs: scan requests, budget flags. */
+  INTEL: KVNamespace;
   RATE_LIMITER: DurableObjectNamespace<RateLimiter>;
   ENVIRONMENT: string;
   APP_ORIGIN: string;
@@ -29,6 +31,10 @@ export interface Env {
   TELEGRAM_BOT_TOKEN?: string;
   /** Local/test Telegram API base; refused when deployed. */
   TELEGRAM_API_URL?: string;
+  /** Analytics Engine dataset for uptime checks. */
+  UPTIME_DATASET?: string;
+  /** Comma-separated emails that may see the platform usage page (SPEC §16). */
+  OPERATOR_EMAILS?: string;
 }
 
 const optional = z.string().min(1).optional();
@@ -59,6 +65,19 @@ const configSchema = z
     ENCRYPTION_KEY: z.string().min(32, "ENCRYPTION_KEY must be at least 32 characters"),
     TELEGRAM_BOT_TOKEN: optional,
     TELEGRAM_API_URL: z.url().optional(),
+    UPTIME_DATASET: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{0,62}$/)
+      .default("soc_uptime"),
+    OPERATOR_EMAILS: z
+      .string()
+      .optional()
+      .transform((v) =>
+        (v ?? "")
+          .split(",")
+          .map((e) => e.trim().toLowerCase())
+          .filter(Boolean),
+      ),
   })
   .superRefine((c, ctx) => {
     const deployed = c.ENVIRONMENT === "staging" || c.ENVIRONMENT === "production";

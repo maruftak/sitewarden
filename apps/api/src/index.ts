@@ -6,6 +6,7 @@ import { getConfig } from "./env.ts";
 import { headers, sameOrigin } from "./middleware/security.ts";
 import { accountRoutes } from "./routes/account.ts";
 import { authRoutes } from "./routes/auth.ts";
+import { adminRoutes } from "./routes/admin.ts";
 import { acceptInvitationRoutes } from "./routes/members.ts";
 import { orgRoutes } from "./routes/orgs.ts";
 import { sessionRoutes } from "./routes/session.ts";
@@ -32,6 +33,7 @@ app.route("/session", sessionRoutes);
 app.route("/account", accountRoutes);
 app.route("/orgs", orgRoutes);
 app.route("/invitations", acceptInvitationRoutes);
+app.route("/admin", adminRoutes);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 

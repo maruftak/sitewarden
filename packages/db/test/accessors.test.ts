@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { expect, test } from "vitest";
 import { newId } from "@soc/shared";
-import { createDb } from "../src/index.ts";
+import { createDb, schema } from "../src/index.ts";
 
 const db = () => createDb(env);
 
@@ -371,4 +371,66 @@ test("memberIps lists where this org's members signed in from, recently, and nob
   const ips = await db().organizations.memberIps(orgA, now - 30 * 86_400_000);
   expect(ips.sort()).toEqual(["2001:db8::1", "203.0.113.10"]);
   await expect(db().organizations.memberIps("x", 0)).rejects.toThrow("Invalid org id");
+});
+
+test("workspace settings, deletion, and the account export and deletion", async () => {
+  const u = await user(true);
+  const orgId = await db().organizations.create("Before", u);
+  await db().organizations.update(orgId, { name: "After", weeklyReport: false });
+  await db().organizations.update(orgId, {});
+  expect(await db().organizations.get(orgId)).toMatchObject({ name: "After", weeklyReport: false });
+
+  const now = Date.now();
+  await env.DB.prepare(
+    "INSERT INTO sessions (id, token, user_id, expires_at, created_at, updated_at, ip_address, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  )
+    .bind(newId(), newId(), u, now + 1e6, now, now, "203.0.113.4", "Firefox")
+    .run();
+  const data = await db().users.exportData(u);
+  expect(data).toMatchObject({
+    user: { id: u, email: `${u}@example.com`, emailVerified: true },
+    memberships: [{ orgId, orgName: "After", role: "owner" }],
+    sessions: [{ ipAddress: "203.0.113.4", userAgent: "Firefox" }],
+    passkeys: [],
+    twoFactorEnabled: true,
+  });
+  await expect(db().users.exportData(newId())).rejects.toThrow("Unknown user");
+
+  await db().organizations.markDeleted(orgId, now);
+  expect(await db().organizations.get(orgId)).toMatchObject({ deletedAt: now });
+  expect(await db().users.memberships(u)).toEqual([]);
+  await expect(db().organizations.markDeleted("x", now)).rejects.toThrow("Invalid org id");
+  await expect(db().organizations.update("x", { name: "y" })).rejects.toThrow("Invalid org id");
+
+  await db().users.deleteAccount(u);
+  const left = await env.DB.prepare("SELECT count(*) AS n FROM sessions WHERE user_id = ?")
+    .bind(u)
+    .first<{ n: number }>();
+  expect(left?.n).toBe(0);
+});
+
+test("groupSum adds several columns per group, only inside the scope", async () => {
+  const a = await db().organizations.create("A", newId());
+  const b = await db().organizations.create("B", newId());
+  const siteA = newId();
+  const now = 3_600_000 * 1000;
+  for (const [org, site, pv] of [
+    [a, siteA, 5],
+    [a, siteA, 7],
+    [b, siteA, 100],
+  ] as const) {
+    await env.DB.prepare(
+      "INSERT INTO rollups_hourly (org_id, site_id, hour, pageviews, visitors) VALUES (?, ?, ?, ?, 2)",
+    )
+      .bind(org, site, now + pv * 3_600_000, pv)
+      .run();
+  }
+  const rows = await db()
+    .forOrg(a)
+    .groupSum(
+      schema.rollupsHourly,
+      { site: schema.rollupsHourly.siteId },
+      { pageviews: schema.rollupsHourly.pageviews, visitors: schema.rollupsHourly.visitors },
+    );
+  expect(rows).toEqual([{ site: siteA, pageviews: 12, visitors: 4 }]);
 });
