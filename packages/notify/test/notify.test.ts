@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   alertKind,
+  openChannel,
   channelAad,
   channelInput,
   decide,
@@ -49,6 +50,16 @@ describe("sealed config", () => {
     await expect(open(KEY, aad, `${sealed.slice(0, -2)}AA`)).rejects.toBeInstanceOf(SealError);
     expect(await seal(KEY, aad, "same")).not.toBe(await seal(KEY, aad, "same"));
     await expect(seal("short", aad, "x")).rejects.toThrow("at least 32");
+  });
+});
+
+describe("stored channels", () => {
+  test("open only under their own org and channel ids", async () => {
+    const secret = "k".repeat(40);
+    const sealed = await seal(secret, channelAad("org-1", "ch-1"), JSON.stringify({ to: "a@b.c" }));
+    const row = { id: "ch-1", orgId: "org-1", type: "email" as const, configEncrypted: sealed };
+    expect(await openChannel(secret, row)).toEqual({ type: "email", to: "a@b.c" });
+    await expect(openChannel(secret, { ...row, orgId: "org-2" })).rejects.toThrow();
   });
 });
 

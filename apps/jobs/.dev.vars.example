@@ -1,0 +1,6 @@
+# Opens sealed alert channels. Must equal ENCRYPTION_KEY in apps/api and apps/ingest.
+ENCRYPTION_KEY=replace-with-32+-random-characters-for-local-dev
+# Optional: Telegram alerts through your own bot (from @BotFather).
+# TELEGRAM_BOT_TOKEN=
+# Optional: where budget and usage warnings go.
+# OWNER_EMAIL=

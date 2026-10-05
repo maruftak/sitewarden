@@ -23,7 +23,14 @@ import { withRetry } from "./retry.ts";
 import { OrgScope, ScopeError } from "./scoped.ts";
 
 export * as schema from "./schema.ts";
-export { RETENTION_MS, RETENTION_SLICES, type QueuedNotification, type SiteRef } from "./jobs.ts";
+export {
+  RETENTION_MS,
+  RETENTION_SLICES,
+  type QueuedNotification,
+  type RollupRow,
+  type SiteRef,
+  type UptimeRow,
+} from "./jobs.ts";
 export type { DevTraffic } from "./dev-traffic.ts";
 export {
   DEFAULT_LIMIT,

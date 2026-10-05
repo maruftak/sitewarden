@@ -202,6 +202,9 @@ importers:
       '@soc/net':
         specifier: workspace:*
         version: link:../../packages/net
+      '@soc/notify':
+        specifier: workspace:*
+        version: link:../../packages/notify
       '@soc/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -211,6 +214,9 @@ importers:
       hono:
         specifier: 4.13.12
         version: 4.13.12
+      zod:
+        specifier: 4.6.5
+        version: 4.6.5
     devDependencies:
       '@cloudflare/vitest-pool-workers':
         specifier: 0.22.0

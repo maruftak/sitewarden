@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { channelAad, open } from "./box.ts";
 
 export const CHANNEL_TYPES = ["email", "telegram", "discord", "slack", "webhook"] as const;
 export type ChannelType = (typeof CHANNEL_TYPES)[number];
@@ -57,4 +58,18 @@ export function describeTarget(c: ChannelConfig): string {
     default:
       return new URL(c.url).hostname;
   }
+}
+
+/** A stored channel row: its settings are sealed under its org and channel ids. */
+export interface SealedChannel {
+  id: string;
+  orgId: string;
+  type: ChannelType;
+  configEncrypted: string;
+}
+
+/** Opens a stored channel's settings. Throws if they were tampered with or moved. */
+export async function openChannel(secret: string, row: SealedChannel): Promise<ChannelConfig> {
+  const plain = await open(secret, channelAad(row.orgId, row.id), row.configEncrypted);
+  return { type: row.type, ...(JSON.parse(plain) as object) } as ChannelConfig;
 }
