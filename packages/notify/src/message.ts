@@ -5,8 +5,19 @@
  */
 export type AlertSeverity = "low" | "medium" | "high" | "critical";
 
+export interface DigestItem {
+  title: string;
+  severity: AlertSeverity;
+  site: string;
+  url: string;
+}
+
+/**
+ * new/escalated: an incident. down/up/certificate: site health from the jobs
+ * Worker. digest: the day's medium incidents. test/verify: channel setup.
+ */
 export interface Alert {
-  kind: "new" | "escalated" | "test" | "verify";
+  kind: "new" | "escalated" | "test" | "verify" | "digest" | "down" | "up" | "certificate";
   title: string;
   severity: AlertSeverity;
   riskScore?: number;
@@ -19,13 +30,24 @@ export interface Alert {
   code?: string;
   /** Appended when the hourly cap is reached. */
   heldBack?: boolean;
+  /** Incidents in a digest (kind "digest"). */
+  items?: DigestItem[];
 }
 
 const SEV = { low: "Low", medium: "Medium", high: "High", critical: "Critical" } as const;
 
+const HEALTH = { down: "Down", up: "Back up", certificate: "Certificate" } as const;
+
 export function subject(a: Alert): string {
   if (a.kind === "verify") return `Your verification code: ${a.code ?? ""}`;
   if (a.kind === "test") return "Test alert: this channel works";
+  if (a.kind === "digest") {
+    const n = a.items?.length ?? 0;
+    return `Daily digest: ${n} ${n === 1 ? "incident" : "incidents"} to look at`;
+  }
+  if (a.kind === "down" || a.kind === "up" || a.kind === "certificate") {
+    return `[${HEALTH[a.kind]}] ${a.title}`.slice(0, 200);
+  }
   const prefix = a.kind === "escalated" ? "Now " : "";
   return `[${prefix}${SEV[a.severity]}] ${a.title}`.slice(0, 200);
 }
@@ -43,6 +65,15 @@ export function plainText(a: Alert): string {
       "This is a test alert. Real alerts look like this, with what happened and what to do.",
       "",
       a.url,
+    ].join("\n");
+  }
+  if (a.kind === "digest") {
+    return [
+      "Medium-severity incidents from the last day. None needed you right away, but each is worth a look.",
+      "",
+      ...(a.items ?? []).map((i) => `- [${SEV[i.severity]}] ${i.site}: ${i.title}\n  ${i.url}`),
+      "",
+      `Change what goes into digests: ${a.url}`,
     ].join("\n");
   }
   const lines = [
@@ -90,29 +121,40 @@ export function telegramBody(chatId: string, a: Alert): string {
   });
 }
 
+const WEBHOOK_TYPE: Record<Alert["kind"], string> = {
+  new: "incident.new",
+  escalated: "incident.escalated",
+  test: "channel.test",
+  verify: "channel.verify",
+  digest: "digest",
+  down: "site.down",
+  up: "site.up",
+  certificate: "certificate.expiring",
+};
+
 /** Developers' webhook: structured JSON, HMAC-signed by the sender. */
 export function webhookBody(a: Alert, now: number): string {
+  const incident = a.kind === "new" || a.kind === "escalated";
   return JSON.stringify({
-    type:
-      a.kind === "verify"
-        ? "channel.verify"
-        : a.kind === "test"
-          ? "channel.test"
-          : `incident.${a.kind}`,
+    type: WEBHOOK_TYPE[a.kind],
     sentAt: new Date(now).toISOString(),
     site: a.site,
-    incident:
-      a.kind === "verify" || a.kind === "test"
-        ? undefined
-        : {
-            title: a.title,
-            severity: a.severity,
-            riskScore: a.riskScore,
-            summary: a.summary,
-            possibleSuccess: a.possibleSuccess ?? false,
-            actions: a.actions ?? [],
-            url: a.url,
-          },
+    incident: incident
+      ? {
+          title: a.title,
+          severity: a.severity,
+          riskScore: a.riskScore,
+          summary: a.summary,
+          possibleSuccess: a.possibleSuccess ?? false,
+          actions: a.actions ?? [],
+          url: a.url,
+        }
+      : undefined,
+    health:
+      a.kind === "down" || a.kind === "up" || a.kind === "certificate"
+        ? { title: a.title, summary: a.summary, url: a.url }
+        : undefined,
+    items: a.kind === "digest" ? (a.items ?? []) : undefined,
     code: a.code,
   });
 }
