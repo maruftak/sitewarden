@@ -47,6 +47,7 @@ test("health pages, reports, and leaving with your data", async ({ page }, info)
   await expect(page.getByRole("link", { name: "Download my data" })).toBeVisible();
   await expectAccessible(page);
   await page.getByLabel('Type "delete my account" to confirm').fill("delete my account");
-  await page.getByRole("button", { name: "Delete my account" }).click();
+  // From the keyboard (Pixel emulation reports the tap as landing on the panel).
+  await page.getByRole("button", { name: "Delete my account" }).press("Enter");
   await expect(page).toHaveURL(/\/login$/);
 });
