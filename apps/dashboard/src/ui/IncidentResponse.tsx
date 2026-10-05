@@ -20,9 +20,7 @@ type Duration = (typeof DURATIONS)[number]["id"];
 export function AiNote({ text }: { text: string }) {
   return (
     <Panel className="flex flex-col gap-2">
-      <p className="font-mono text-xs tracking-[0.14em] text-ink-faint uppercase">
-        AI-written note
-      </p>
+      <p className="font-mono text-xs tracking-[0.14em] text-ink-soft uppercase">AI-written note</p>
       <p className="max-w-prose">{text}</p>
       <p className="text-xs text-ink-soft">
         An AI model wrote this from the incident's data. It can be wrong: check it against the

@@ -1,7 +1,7 @@
 import { cleanListValue } from "./lists.ts";
 
 export interface BlockRule {
-  id: "cloudflare" | "nginx" | "apache" | "ufw" | "iptables";
+  id: "cloudflare" | "nginx" | "apache" | "fail2ban" | "ufw" | "iptables";
   /** Where it goes, in plain words. */
   label: string;
   text: string;
@@ -34,6 +34,17 @@ export function blockRules(raw: string): BlockRule[] | null {
         "</RequireAll>",
       ].join("\n"),
     },
+    // fail2ban bans single addresses. Its stock "recidive" jail blocks every port.
+    ...(range
+      ? []
+      : [
+          {
+            id: "fail2ban" as const,
+            label:
+              "fail2ban: the recidive jail (blocks every port; turn it on in jail.local first)",
+            text: `sudo fail2ban-client set recidive banip ${value}`,
+          },
+        ]),
     { id: "ufw", label: "Linux server with ufw", text: `sudo ufw insert 1 deny from ${value}` },
     {
       id: "iptables",

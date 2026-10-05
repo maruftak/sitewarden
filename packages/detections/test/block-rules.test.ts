@@ -11,6 +11,7 @@ describe("blockRules", () => {
         "apache",
         "<RequireAll>\n  Require all granted\n  Require not ip 203.0.113.5\n</RequireAll>",
       ],
+      ["fail2ban", "sudo fail2ban-client set recidive banip 203.0.113.5"],
       ["ufw", "sudo ufw insert 1 deny from 203.0.113.5"],
       ["iptables", "sudo iptables -I INPUT -s 203.0.113.5 -j DROP"],
     ]);
@@ -21,6 +22,11 @@ describe("blockRules", () => {
     expect(range?.find((r) => r.id === "cloudflare")?.text).toBe("(ip.src in {2001:db8::/32})");
     expect(range?.find((r) => r.id === "iptables")?.text).toBe(
       "sudo ip6tables -I INPUT -s 2001:db8::/32 -j DROP",
+    );
+    // fail2ban bans single addresses only.
+    expect(range?.some((r) => r.id === "fail2ban")).toBe(false);
+    expect(blockRules("2001:db8::1")?.find((r) => r.id === "fail2ban")?.text).toBe(
+      "sudo fail2ban-client set recidive banip 2001:db8::1",
     );
   });
 

@@ -167,7 +167,7 @@ function ChannelCard({ orgId, channel: c }: { orgId: string; channel: Channel })
   return (
     <Panel className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="font-mono text-xs tracking-[0.14em] text-ink-faint uppercase">
+        <span className="font-mono text-xs tracking-[0.14em] text-ink-soft uppercase">
           {CHANNEL_LABEL[c.type]}
         </span>
         <h3 className="min-w-0 font-semibold break-all">{title}</h3>
