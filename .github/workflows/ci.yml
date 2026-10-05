@@ -30,6 +30,7 @@ jobs:
       - run: pnpm coverage
       - run: pnpm exec vitest run --root scripts
       - run: pnpm --filter @soc/dashboard build
+      - run: pnpm --filter @soc/site build
       - name: Snippet size (< 5 KB gzipped)
         run: pnpm --filter @soc/snippet build
       - run: pnpm budget
@@ -48,6 +49,73 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @soc/e2e exec playwright install --with-deps chromium firefox webkit
       - run: pnpm --filter @soc/e2e e2e
+
+  # Marketing site: 95+ in every Lighthouse category on every template (SPEC §13).
+  lighthouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @soc/site build
+      - run: npx --yes @lhci/cli@0.15.1 autorun --config=lighthouserc.json
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lighthouse
+          path: .lighthouseci
+
+  # Static analysis: OWASP Top Ten, TypeScript/JavaScript and secrets rules.
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: semgrep/semgrep@sha256:93963d9295a366f59e4850127b1550400ee7b388f04fe144e4a1f6325d96e01b # 1.179.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: >-
+          semgrep scan --config p/owasp-top-ten --config p/typescript --config p/javascript
+          --config p/secrets --metrics=off --error
+          --exclude node_modules --exclude dist --exclude .astro --exclude coverage
+
+  # OWASP ZAP passive baseline against the built sites, served with their real
+  # security headers by Wrangler's Pages server (SPEC §16).
+  zap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @soc/dashboard build
+      - run: pnpm --filter @soc/site build
+      - name: Serve both sites with their _headers
+        run: |
+          cd apps/api
+          nohup pnpm exec wrangler pages dev ../site/dist --port 8790 --ip 127.0.0.1 > /tmp/site.log 2>&1 &
+          nohup pnpm exec wrangler pages dev ../dashboard/dist --port 8791 --ip 127.0.0.1 > /tmp/app.log 2>&1 &
+          for _ in $(seq 1 60); do curl -sf http://127.0.0.1:8790/ >/dev/null && curl -sf http://127.0.0.1:8791/ >/dev/null && break; sleep 2; done
+      - name: ZAP baseline
+        run: |
+          mkdir -p zap && cp .github/zap-rules.tsv zap/ && chmod -R 777 zap
+          for target in 8790 8791; do
+            docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" zaproxy/zap-stable:2.17.0 \
+              zap-baseline.py -t "http://127.0.0.1:$target" -c zap-rules.tsv -I -r "zap-$target.html" -J "zap-$target.json"
+          done
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: zap
+          path: zap
 
   secrets:
     runs-on: ubuntu-latest

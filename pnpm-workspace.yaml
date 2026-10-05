@@ -9,3 +9,16 @@ overrides:
   vite: 8.3.1
   undici@>=7.0.0 <7.29.1: ">=7.29.1 <8"
   sharp@<0.35.4: ">=0.35.4 <0.36"
+# Supply-chain hardening (Semgrep supply-chain rules, SPEC §12):
+# new versions wait before they can be installed; transitive deps can't come
+# from git or tarball URLs; a package can't silently drop its trusted-publishing
+# provenance. The release age is one day while the lockfile still holds
+# dependencies from the last week; raise it to 10080 (7 days) from 2026-10-12.
+minimumReleaseAge: 1440 # nosemgrep: package_managers.pnpm.pnpm-missing-minimum-release-age.pnpm-minimum-release-age
+blockExoticSubdeps: true
+trustPolicy: no-downgrade
+# Old releases published before trusted publishing existed, not takeovers.
+trustPolicyExclude:
+  - chokidar@4.0.3
+  - semver@6.3.1
+  - undici-types@6.21.0
