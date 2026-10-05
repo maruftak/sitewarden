@@ -61,14 +61,18 @@ export function decide(p: ChannelPolicy, severity: AlertSeverity, now: number): 
   return p.digest ? "digest" : "skip";
 }
 
-/** One message per incident, plus one escalation when its severity rises (SPEC §11). */
+/**
+ * One message per incident, plus one escalation when its severity rises or
+ * when it first looks like it may have worked (SPEC §11: "did it succeed").
+ */
 export function alertKind(
   isNew: boolean,
   severity: AlertSeverity,
   notified: AlertSeverity | undefined,
   escalated: boolean,
+  successNews = false,
 ): "new" | "escalated" | null {
   if (isNew || notified === undefined) return RANK[severity] >= RANK.medium ? "new" : null;
-  if (!escalated && RANK[severity] > RANK[notified]) return "escalated";
+  if (!escalated && (RANK[severity] > RANK[notified] || successNews)) return "escalated";
   return null;
 }

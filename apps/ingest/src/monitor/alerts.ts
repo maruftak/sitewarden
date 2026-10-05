@@ -36,12 +36,16 @@ export interface AlertCandidate {
   summary: string;
   actions: string[];
   possibleSuccess: boolean;
+  /** It may have worked, and no alert has said so yet. */
+  successNews: boolean;
 }
 
 export interface AlertOutcome {
   /** Severity now notified and whether the one escalation was used. */
   notified: AlertSeverity;
   escalated: boolean;
+  /** An alert has now said it may have worked. */
+  notifiedSuccess: boolean;
 }
 
 /** Enabled channels with their sealed configs opened; broken rows are skipped, never sent. */
@@ -90,11 +94,12 @@ export async function sendAlerts(opts: {
   const sentThisRun = new Map<string, number>();
 
   for (const inc of opts.incidents) {
-    const kind = alertKind(inc.isNew, inc.severity, inc.notified, inc.escalated);
+    const kind = alertKind(inc.isNew, inc.severity, inc.notified, inc.escalated, inc.successNews);
     if (!kind) continue;
     outcomes.set(inc.id, {
       notified: inc.severity,
       escalated: inc.escalated || kind === "escalated",
+      notifiedSuccess: inc.possibleSuccess,
     });
     for (const ch of opts.channels) {
       const decision = decide(ch, inc.severity, now);

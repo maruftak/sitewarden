@@ -189,6 +189,10 @@ describe("routing", () => {
     expect(alertKind(true, "low", undefined, false)).toBeNull();
     expect(alertKind(false, "medium", undefined, false)).toBe("new");
     expect(alertKind(false, "critical", "high", false)).toBe("escalated");
+    // Same severity, but it now looks like it worked: that's worth one more message.
+    expect(alertKind(false, "critical", "critical", false, true)).toBe("escalated");
+    expect(alertKind(false, "critical", "critical", true, true)).toBeNull();
+    expect(alertKind(false, "critical", "critical", false, false)).toBeNull();
     expect(alertKind(false, "critical", "high", true)).toBeNull();
     expect(alertKind(false, "high", "high", false)).toBeNull();
   });

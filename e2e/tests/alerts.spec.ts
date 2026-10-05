@@ -68,6 +68,8 @@ test("a critical incident reaches email and Telegram once, within a minute", asy
     secretKey: site.secretKey,
     endpoint: "http://127.0.0.1:8788",
     maxBatch: 100,
+    // One batch: the timed flush must not split the attack from the login.
+    flushIntervalMs: 600_000,
   });
   const attacker = { "cf-connecting-ip": "203.0.113.77", "user-agent": "sqlmap/1.8" };
   for (let i = 0; i < 3; i++) {

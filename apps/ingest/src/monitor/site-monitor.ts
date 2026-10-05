@@ -50,6 +50,8 @@ interface OpenIncident {
     /** A verified search engine was involved: never auto-blocked (SPEC §11). */
     searchEngine?: boolean;
     notifiedSeverity?: AlertSeverity;
+    /** An alert has already said this may have worked. */
+    notifiedSuccess?: boolean;
     escalatedOnce?: boolean;
   };
   isNew: boolean;
@@ -79,6 +81,10 @@ const MEMBER_IP_WINDOW_MS = 30 * 86_400_000;
 const AI_DAILY_PER_SITE = 20;
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** It may have worked, and no alert has said so yet. */
+const successNews = (inc: OpenIncident) =>
+  Boolean(inc.snapshot.possibleSuccess) && !inc.snapshot.notifiedSuccess;
 
 export class SiteMonitor extends DurableObject<Env> {
   private orgId = "";
@@ -143,6 +149,7 @@ export class SiteMonitor extends DurableObject<Env> {
         severity,
         inc.snapshot.notifiedSeverity,
         Boolean(inc.snapshot.escalatedOnce),
+        successNews(inc),
       );
       return kind !== null && severityRank(severity) >= severityRank("high");
     });
@@ -275,6 +282,7 @@ export class SiteMonitor extends DurableObject<Env> {
       summary: text.summarySimple,
       actions: text.actions,
       possibleSuccess: inc.snapshot.possibleSuccess,
+      successNews: successNews(inc),
     }));
     if (this.channels.list.length) {
       const outcomes = await sendAlerts({
@@ -290,6 +298,7 @@ export class SiteMonitor extends DurableObject<Env> {
         if (!o) continue;
         inc.snapshot.notifiedSeverity = o.notified;
         inc.snapshot.escalatedOnce = o.escalated;
+        inc.snapshot.notifiedSuccess = o.notifiedSuccess;
         inc.alertUnsaved = true;
       }
     }
