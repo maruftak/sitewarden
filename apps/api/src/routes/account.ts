@@ -1,5 +1,7 @@
 import { Hono } from "hono";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { schema } from "@soc/db";
 import { PRODUCT_SLUG } from "@soc/shared";
 import { clientIp, type AppContext, type AppEnv } from "../context.ts";
 import { generateBackupCodes, hashBackupCode, normalizeBackupCode } from "../lib/backup-codes.ts";
@@ -9,9 +11,32 @@ import { csrf } from "../middleware/security.ts";
 import { requireMfa, requireSession, strongFactor } from "../middleware/session.ts";
 import { checkLimits } from "../rate-limiter.ts";
 import { REAUTH_WINDOW_MS } from "./auth.ts";
+import { reauthRequired, recentlyAuthenticated } from "./workspace.ts";
 
 const MIN = 60_000;
 const recoverSchema = z.object({ code: z.string().trim().min(1).max(40) }).strict();
+const deleteAccountSchema = z.object({ confirm: z.literal("delete my account") }).strict();
+
+/**
+ * What deleting this account means for each workspace: workspaces where the
+ * user is the only member go with the account; ones where they're the only
+ * owner of others block it (someone has to be left in charge).
+ */
+async function deletionPlan(c: AppContext, userId: string) {
+  const blocked: string[] = [];
+  const deleteOrgs: string[] = [];
+  for (const m of await c.var.db.users.memberships(userId)) {
+    if (m.role !== "owner") continue;
+    const scope = c.var.db.forOrg(m.orgId);
+    const [owners, members] = await Promise.all([
+      scope.count(schema.memberships, eq(schema.memberships.role, "owner")),
+      scope.count(schema.memberships),
+    ]);
+    if (members === 1) deleteOrgs.push(m.orgId);
+    else if (owners === 1) blocked.push(m.orgName);
+  }
+  return { blocked, deleteOrgs };
+}
 
 function recentlyVerified(c: AppContext): boolean {
   const at = c.var.session.session.mfaVerifiedAt;
@@ -85,6 +110,32 @@ export const accountRoutes = new Hono<AppEnv>()
       ip: clientIp(c),
     });
     return c.json({ codes });
+  })
+  .get("/export", requireMfa, async (c) => {
+    const data = await c.var.db.users.exportData(c.var.session.user.id);
+    c.header("content-disposition", 'attachment; filename="my-account.json"');
+    c.header("cache-control", "no-store");
+    return c.json({ exportedAt: new Date().toISOString(), ...data });
+  })
+  .delete("/", requireMfa, validate("json", deleteAccountSchema), async (c) => {
+    if (!(await recentlyAuthenticated(c))) return reauthRequired(c);
+    const { user } = c.var.session;
+    const plan = await deletionPlan(c, user.id);
+    if (plan.blocked.length) {
+      return c.json(
+        {
+          error: `Make someone else an owner of ${plan.blocked.join(", ")} first, or remove its other members.`,
+          code: "sole_owner",
+          workspaces: plan.blocked,
+        },
+        409,
+      );
+    }
+    await c.var.db.users.auditAccountEvent(user.id, { action: "account.delete", ip: clientIp(c) });
+    const now = Date.now();
+    for (const orgId of plan.deleteOrgs) await c.var.db.organizations.markDeleted(orgId, now);
+    await c.var.db.users.deleteAccount(user.id);
+    return c.body(null, 204);
   })
   .post("/recover", validate("json", recoverSchema), async (c) => {
     const { user, session } = c.var.session;

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   alertKind,
+  openChannel,
   channelAad,
   channelInput,
   decide,
@@ -49,6 +50,16 @@ describe("sealed config", () => {
     await expect(open(KEY, aad, `${sealed.slice(0, -2)}AA`)).rejects.toBeInstanceOf(SealError);
     expect(await seal(KEY, aad, "same")).not.toBe(await seal(KEY, aad, "same"));
     await expect(seal("short", aad, "x")).rejects.toThrow("at least 32");
+  });
+});
+
+describe("stored channels", () => {
+  test("open only under their own org and channel ids", async () => {
+    const secret = "k".repeat(40);
+    const sealed = await seal(secret, channelAad("org-1", "ch-1"), JSON.stringify({ to: "a@b.c" }));
+    const row = { id: "ch-1", orgId: "org-1", type: "email" as const, configEncrypted: sealed };
+    expect(await openChannel(secret, row)).toEqual({ type: "email", to: "a@b.c" });
+    await expect(openChannel(secret, { ...row, orgId: "org-2" })).rejects.toThrow();
   });
 });
 
@@ -134,6 +145,53 @@ describe("messages", () => {
     });
     expect(JSON.parse(webhookBody({ ...alert, kind: "test" }, 0))).toMatchObject({
       type: "channel.test",
+    });
+  });
+});
+
+describe("site health and digests", () => {
+  test("down, back up and certificate notices", () => {
+    const down: Alert = {
+      ...alert,
+      kind: "down",
+      title: "shop.example isn't responding",
+      summary: "No answer within 10 seconds.",
+    };
+    expect(subject(down)).toBe("[Down] shop.example isn't responding");
+    expect(subject({ ...down, kind: "up", title: "shop.example is back" })).toBe(
+      "[Back up] shop.example is back",
+    );
+    expect(subject({ ...down, kind: "certificate", title: "expires in 9 days" })).toBe(
+      "[Certificate] expires in 9 days",
+    );
+    expect(plainText(down)).toContain("No answer within 10 seconds.");
+    const hook = JSON.parse(webhookBody(down, 0)) as Record<string, unknown>;
+    expect(hook).toMatchObject({ type: "site.down", health: { title: down.title } });
+    expect(hook.incident).toBeUndefined();
+  });
+
+  test("a digest lists each incident with its link", () => {
+    const digest: Alert = {
+      ...alert,
+      kind: "digest",
+      url: "https://app.example/o/1/settings",
+      items: [
+        { title: "Scanner probing", severity: "medium", site: "shop.example", url: "https://x/1" },
+        { title: "Login spray", severity: "medium", site: "blog.example", url: "https://x/2" },
+      ],
+    };
+    expect(subject(digest)).toBe("Daily digest: 2 incidents to look at");
+    expect(subject({ ...digest, items: [digest.items?.[0] as never] })).toBe(
+      "Daily digest: 1 incident to look at",
+    );
+    expect(subject({ ...digest, items: undefined })).toBe("Daily digest: 0 incidents to look at");
+    const text = plainText(digest);
+    expect(text).toContain("- [Medium] shop.example: Scanner probing\n  https://x/1");
+    expect(text).toContain("Change what goes into digests: https://app.example/o/1/settings");
+    expect(plainText({ ...digest, items: undefined })).toContain("Medium-severity");
+    expect(JSON.parse(webhookBody(digest, 0))).toMatchObject({
+      type: "digest",
+      items: digest.items,
     });
   });
 });

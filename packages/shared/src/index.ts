@@ -7,3 +7,5 @@ export * from "./redact.ts";
 export * from "./events.ts";
 export * from "./traffic.ts";
 export * from "./csv.ts";
+export * from "./usage.ts";
+export * from "./scan.ts";

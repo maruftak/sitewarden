@@ -14,7 +14,7 @@ Agent-maintained milestone log. See SPEC.md Section 17.
 | MVP Step 2: M2 complete     | Done (2026-10-04)                  | See below          |
 | M3 Detection and incidents  | Done (2026-10-04)                  | See below          |
 | M4 Alerts and response      | Done (2026-10-05)                  | See below          |
-| M5 Monitoring and reports   | Not started                        |                    |
+| M5 Uptime, scans, reports   | Done (2026-10-05)                  | See below          |
 | M6 Launch                   | Not started                        |                    |
 
 ## Working values
@@ -237,6 +237,22 @@ Owner asked to "just complete the application" (2026-10-04): milestones now run 
 - Digest, weekly report and budget emails are sent by the M5 jobs Worker; M4 queues digest rows.
 - Telegram needs the operator's bot token (owner item); the option is hidden without it.
 - Copy-paste rules cover ufw and iptables instead of fail2ban (fail2ban needs a jail name we can't know).
+
+## M5 Uptime, scans, reports and operations — done
+
+- **Jobs Worker:** four bounded triggers (ADR 0012). Uptime every 5 minutes for every verified site through the SSRF guard, re-checked before "down", state and downtime log on change only, down/back-up messages to channels. Certificate expiry from Certificate Transparency logs, warned once inside 14 days. Weekly security scan plus "scan now". Hourly rollups for every site in one set of queries. Retention by slices (14 days events, 90 days incidents, 13 months history), deleted-workspace purges, daily digests, Monday reports, Tor exit list, operator budget and usage warnings at 70% and 90%.
+- **API:** uptime (state, availability, changes, response times where kept), scans (findings, grade, history, scan now), reports (any range up to 13 months, CSV), workspace settings, export without secrets and deletion, account export and deletion, operator usage page. All covered by the route-registry isolation tests.
+- **Dashboard:** Uptime and Scan sections per site, Reports (with print and CSV), Settings → Workspace, Account, operator usage page.
+- **E2E:** health pages teach until data arrives, scan now is queued, an owner exports and deletes the workspace and then the account.
+- **Budget:** cron load and KV writes added; planned design stays under 60% everywhere (AE 56.5%, Workers 48.5%, D1 36%, DO 33.6%, KV 15%).
+- **Fixes found on the way:** the Node SDK queued login events out of order (a login that worked could arrive before the failures); the site monitor now processes batches in time order; an incident that first looks like it worked gets its one escalation even at the same severity.
+- ADR 0012; `docs/detection-validation.md`.
+
+### Deviations
+
+- Detection validation on staging copies waits for the owner's account and sites (Gate A); local evidence is 30 of 30.
+- Bot list refresh is the Tor exit list only; crawlers are verified by DNS (ADR 0009).
+- Local runs keep no response-time history (Analytics Engine only).
 
 ## M2 acceptance check
 

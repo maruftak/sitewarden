@@ -10,6 +10,8 @@ const TABS = [
   { to: "/o/$orgId/sites/$siteId/visitors", label: "Visitors" },
   { to: "/o/$orgId/sites/$siteId/bots", label: "Bots" },
   { to: "/o/$orgId/sites/$siteId/logins", label: "Logins" },
+  { to: "/o/$orgId/sites/$siteId/uptime", label: "Uptime" },
+  { to: "/o/$orgId/sites/$siteId/scan", label: "Scan" },
   { to: "/o/$orgId/sites/$siteId/protection", label: "Protection" },
   { to: "/o/$orgId/sites/$siteId/connect", label: "Connect" },
   { to: "/o/$orgId/sites/$siteId/settings", label: "Settings" },

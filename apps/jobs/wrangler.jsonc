@@ -6,7 +6,19 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "observability": { "enabled": true },
-  "triggers": { "crons": ["23 * * * *"] },
+  // Four triggers, each a bounded batch (free plan: 10 ms CPU, 50 subrequests
+  // and 50 D1 queries per invocation): uptime, certificates and asked-for scans
+  // every minute; re-verification and rollups; retention and weekly scans;
+  // digests, weekly reports and the daily operator check.
+  "triggers": { "crons": ["* * * * *", "23 * * * *", "41 * * * *", "7 * * * *"] },
+  "vars": {
+    "ENVIRONMENT": "development",
+    "APP_ORIGIN": "http://localhost:5173",
+    "EMAIL_TRANSPORT": "sink",
+    "EMAIL_FROM": "SOC Platform <no-reply@localhost>",
+    "MAIL_SINK_URL": "http://127.0.0.1:8025/mail",
+    "TRAFFIC_DATASET": "soc_traffic",
+  },
   "d1_databases": [
     {
       "binding": "DB",
@@ -15,4 +27,7 @@
       "migrations_dir": "../../packages/db/migrations",
     },
   ],
+  // Same namespace as the ingest Worker: Tor exits and budget flags live here.
+  "kv_namespaces": [{ "binding": "INTEL", "id": "11111111111111111111111111111111" }],
+  "analytics_engine_datasets": [{ "binding": "UPTIME", "dataset": "soc_uptime" }],
 }

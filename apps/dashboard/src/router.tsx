@@ -1,6 +1,8 @@
 import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
 import { RequireSession } from "./ui/Guards.tsx";
 import { Shell } from "./ui/Shell.tsx";
+import { AccountPage } from "./routes/account.tsx";
+import { AdminUsagePage } from "./routes/admin-usage.tsx";
 import { AuditPage } from "./routes/audit.tsx";
 import { HomePage } from "./routes/home.tsx";
 import { InvitePage } from "./routes/invite.tsx";
@@ -9,7 +11,10 @@ import { MfaPage } from "./routes/mfa.tsx";
 import { PasskeyPromptPage } from "./routes/passkey-prompt.tsx";
 import { RecoverNewFactorPage } from "./routes/recover.tsx";
 import { SecuritySetupPage } from "./routes/security.tsx";
+import { ReportsPage } from "./routes/reports.tsx";
 import { SettingsPage } from "./routes/settings.tsx";
+import { SiteScanPage } from "./routes/site-scan.tsx";
+import { SiteUptimePage } from "./routes/site-uptime.tsx";
 import { NewSitePage } from "./routes/site-new.tsx";
 import { AttackerPage } from "./routes/attacker.tsx";
 import { IncidentDetailPage } from "./routes/incident-detail.tsx";
@@ -84,6 +89,8 @@ const routes = [
         ["visitors", SiteVisitorsPage],
         ["bots", SiteBotsPage],
         ["logins", SiteLoginsPage],
+        ["uptime", SiteUptimePage],
+        ["scan", SiteScanPage],
         ["protection", SiteProtectionPage],
         ["connect", SiteConnectPage],
         ["settings", SiteSettingsPage],
@@ -99,6 +106,17 @@ const routes = [
     getParentRoute: () => root,
     path: "/o/$orgId/settings",
     component: guarded(SettingsPage),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "/o/$orgId/reports",
+    component: guarded(ReportsPage),
+  }),
+  createRoute({ getParentRoute: () => root, path: "/account", component: guarded(AccountPage) }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "/admin/usage",
+    component: guarded(AdminUsagePage),
   }),
   createRoute({
     getParentRoute: () => root,

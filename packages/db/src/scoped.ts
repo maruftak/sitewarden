@@ -121,6 +121,29 @@ abstract class BaseScope<TBase extends OrgTable> {
     return rows as (Record<K, unknown> & { n: number })[];
   }
 
+  /** Sums several columns per group, inside the scope, in one pass. */
+  async groupSum<T extends TBase, K extends string, S extends string>(
+    table: T,
+    keys: Record<K, SQL | AnySQLiteColumn>,
+    sums: Record<S, AnySQLiteColumn>,
+    opts: { where?: SQL; limit?: number } = {},
+  ): Promise<(Record<K, unknown> & Record<S, number>)[]> {
+    const groups = Object.values(keys) as (SQL | AnySQLiteColumn)[];
+    const totals = Object.fromEntries(
+      Object.entries(sums).map(([k, col]) => [
+        k,
+        sql<number>`coalesce(sum(${col as AnySQLiteColumn}), 0)`,
+      ]),
+    );
+    const rows = await this.db
+      .select({ ...(keys as Record<string, SQL | AnySQLiteColumn>), ...totals })
+      .from(table as SQLiteTable)
+      .where(this.where(table, opts.where))
+      .groupBy(...groups)
+      .limit(clampLimit(opts.limit ?? MAX_LIMIT));
+    return rows as (Record<K, unknown> & Record<S, number>)[];
+  }
+
   async count<T extends TBase>(table: T, where?: SQL): Promise<number> {
     const rows = await this.db
       .select({ n: count() })

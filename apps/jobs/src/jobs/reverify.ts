@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { createDb, schema } from "@soc/db";
 import { verifyDomain } from "@soc/net";
 import { FREE_TIER, newId } from "@soc/shared";
-import type { Env } from "../index.ts";
+import type { Env } from "../env.ts";
 
 const WEEK_MS = 7 * 86_400_000;
 /** After a resolver outage, the site is due again this soon (not in a week). */

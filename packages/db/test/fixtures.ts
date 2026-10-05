@@ -63,6 +63,10 @@ export function fixtureFor(name: OrgTableName): Fixture {
       patch: { reason: "changed" },
     }),
     uptimeState: () => ({ row: { status: "up", since: now }, patch: { status: "down" } }),
+    uptimeChanges: () => ({
+      row: { id: newId(), ts: now, status: "down", reason: "timeout" },
+      patch: { reason: "changed" },
+    }),
     scanResults: () => ({
       row: { id: newId(), ts: now, kind: "headers", score: 90 },
       patch: { score: 10 },

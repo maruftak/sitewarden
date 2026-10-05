@@ -14,6 +14,7 @@ import { checkLimits } from "../rate-limiter.ts";
 import { siteIncidentRoutes } from "./incidents.ts";
 import { listRoutes } from "./lists.ts";
 import { loginRoutes } from "./logins.ts";
+import { scanRoutes, uptimeRoutes } from "./health.ts";
 import { ruleRoutes } from "./rules.ts";
 import { trafficRoutes } from "./traffic.ts";
 
@@ -150,4 +151,6 @@ export const siteRoutes = new Hono<AppEnv>()
   .route("/:siteId/incidents", siteIncidentRoutes)
   .route("/:siteId/logins", loginRoutes)
   .route("/:siteId/lists", listRoutes)
-  .route("/:siteId/rules", ruleRoutes);
+  .route("/:siteId/rules", ruleRoutes)
+  .route("/:siteId/uptime", uptimeRoutes)
+  .route("/:siteId/scans", scanRoutes);

@@ -1,0 +1,22 @@
+# 0012 — Uptime, scans, reports and operations on the free jobs Worker
+
+- Status: accepted (2026-10-05). Milestone M5.
+
+## Decisions
+
+1. **Four cron triggers, each a bounded batch.** Free-plan invocations get 10 ms of CPU, 50 subrequests and 50 D1 queries. Every minute: uptime, one certificate, asked-for scans. Hourly at :23: re-verification, the cached site list, rollups. At :41: retention, deleted-workspace purges, weekly scans. At :07: digests, weekly report batches, and at 06:07 UTC the Tor list and the operator check. Each job runs on its own; one failing never stops the next, and errors are logged by name only.
+2. **Uptime every 5 minutes, written only when it changes.** Each minute takes a fifth of the verified sites (at most 10, 3 subrequests each); with more sites than fit, the interval stretches rather than dropping any. The home page is fetched through the SSRF guard. A failure is re-checked at once before a site is called down. D1 keeps the current state and a downtime log (rows only on change); Analytics Engine gets one response-time point per 15 minutes per site plus one on every change (96 a day, inside the AE budget). Down and back-up messages go to the workspace's channels at high severity, honouring minimum severity and quiet hours.
+3. **Certificate expiry comes from Certificate Transparency logs** (crt.sh): Workers can't read the certificate a site serves. The newest valid certificate covering the exact hostname wins; one site a minute, so each daily. Channels are warned once per certificate inside 14 days. If a site serves an older certificate than its newest issued one, the countdown can be optimistic.
+4. **The security scan only does what a browser does:** the home page, plain http (is there a redirect to https?), six known-sensitive paths (each must match the real file's content, so friendly 404 pages don't count), and DNS TXT records for SPF, DMARC and four common DKIM selectors. About 30 subrequests, verified sites only, weekly plus up to 3 asked-for scans a day. Findings carry a fix; the grade is 100 minus weighted penalties (A ≥ 90 … F < 60). Raw headers are kept for Expert mode as text.
+5. **Rollups read Analytics Engine once an hour for every site** (4 queries) and take org ids from D1, never from analytics data; re-running an hour is a no-op. Locally they read the D1 traffic mirror.
+6. **Retention deletes one chunk per table for a slice of the sites each hour** (24 slices by the last two hex digits of the site id), keyed on (org_id, site_id, time) so a delete reads only what it removes: events 14 days, incidents and notifications 90, rollups, scans, the downtime log and the audit log 13 months, expired list entries and invitations a month after they lapse. At most 8,000 rows an hour.
+7. **Deleting a workspace ends access at once** (members, invitations, channels and sites are removed in one batch, so its website keys stop working) and marks it deleted; the jobs Worker purges the rest in chunks of at most 20,000 rows a run, then removes the workspace. Deleting an account removes the user and their memberships; workspaces where they were the only member go too, and being the only owner of a team blocks it. Both need a fresh sign-in (a second factor, or for people without one a sign-in, in the last 15 minutes).
+8. **Digests and reports respect the free email allowance (about 100 a day).** Digests go to a channel once its oldest waiting item is 20 hours old, three workspaces an hour. Weekly reports go to owners only, two workspaces an hour from Monday 07:00 to Tuesday 23:59 UTC, with a KV cursor per week.
+9. **Usage figures come from Cloudflare's GraphQL Analytics API** (D1 rows read and written, Worker requests) with an Analytics-read token. The operator page (OPERATOR_EMAILS only) shows today's figures; the daily check emails the operator past 70% and 90%, and when the write-budget guard tripped.
+
+## Deviations
+
+- Detection validation on staging copies (M5 acceptance) needs the owner's Cloudflare account and sites; `docs/detection-validation.md` holds the local evidence (30 of 30) and the staging procedure.
+- The bot list refresh covers Tor exits only; search-engine crawlers are verified by reverse and forward DNS (ADR 0009), which needs no list.
+- Response-time history needs Analytics Engine, so local runs show state and changes only.
+- GraphQL field names (`d1AnalyticsAdaptiveGroups`, `workersInvocationsAdaptive`) follow Cloudflare's public schema; check them on the first deploy.
