@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a run on main: it may be deploying.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -99,11 +100,19 @@ jobs:
       - run: pnpm --filter @soc/dashboard build
       - run: pnpm --filter @soc/site build
       - name: Serve both sites with their _headers
+        # One at a time on separate inspector ports: two Wrangler servers
+        # starting together race for the same ports.
         run: |
           cd apps/api
-          nohup pnpm exec wrangler pages dev ../site/dist --port 8790 --ip 127.0.0.1 > /tmp/site.log 2>&1 &
-          nohup pnpm exec wrangler pages dev ../dashboard/dist --port 8791 --ip 127.0.0.1 > /tmp/app.log 2>&1 &
-          for _ in $(seq 1 60); do curl -sf http://127.0.0.1:8790/ >/dev/null && curl -sf http://127.0.0.1:8791/ >/dev/null && break; sleep 2; done
+          serve() {
+            nohup pnpm exec wrangler pages dev "$1" --port "$2" --ip 127.0.0.1 \
+              --inspector-port "$3" --persist-to "/tmp/pages-$2" > "/tmp/pages-$2.log" 2>&1 &
+            for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$2/" >/dev/null && return 0; sleep 2; done
+            cat "/tmp/pages-$2.log"
+            return 1
+          }
+          serve ../site/dist 8790 9230
+          serve ../dashboard/dist 8791 9231
       - name: ZAP baseline
         run: |
           mkdir -p zap && cp .github/zap-rules.tsv zap/ && chmod -R 777 zap
@@ -131,3 +140,12 @@ jobs:
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Staging deploys only after every job has passed on a push to main.
+  deploy-staging:
+    needs: [check, e2e, lighthouse, semgrep, zap, secrets]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    uses: ./.github/workflows/deploy.yml
+    # The deploy job reads its token from the staging environment's secrets.
+    with:
+      target: staging
