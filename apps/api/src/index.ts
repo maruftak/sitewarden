@@ -3,6 +3,7 @@ import { createDb } from "@soc/db";
 import { getAuth } from "./auth.ts";
 import type { AppEnv } from "./context.ts";
 import { getConfig } from "./env.ts";
+import { onApiError } from "./lib/errors.ts";
 import { headers, sameOrigin } from "./middleware/security.ts";
 import { accountRoutes } from "./routes/account.ts";
 import { authRoutes } from "./routes/auth.ts";
@@ -39,10 +40,6 @@ app.route("/tools", toolRoutes);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 
-app.onError((err, c) => {
-  // Never log request data: it may hold customer or attacker content (SPEC §12).
-  console.error("api error", err.name, err.message.slice(0, 200));
-  return c.json({ error: "Something went wrong" }, 500);
-});
+app.onError(onApiError);
 
 export default app;
