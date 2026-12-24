@@ -30,15 +30,17 @@ without protection. Options: a small middleware block mode in the Node package
 (check the blocklist, return 403), and for the agent, generate fail2ban or
 nftables rules the owner can apply.
 
-### 2. The geo-based login rules are blind without Cloudflare
+### 2. The geo-based login rules are blind without Cloudflare — addressed
 
-AUTH-005 (login from a new country) and AUTH-006 (impossible travel) need a
-country for each login. Only the **edge** connector always has one; the **Node**
-package has it only behind Cloudflare or Vercel; **WordPress** and the **agent**
-send none, so those rules never fire there. Closing this means a cached
-IP-to-country (and ideally ASN) lookup — e.g. Team Cymru over DNS-over-HTTPS,
-which is free and needs no database — done server-side in ingest when the
-connector didn't supply one. This also improves "where your visitors are".
+_Done (2026-12-24)._ AUTH-005 (login from a new country) and AUTH-006
+(impossible travel) need a country for each login, but the WordPress plugin, the
+log agent and Node off Cloudflare send none, so those rules never fired there.
+Ingest now fills in country and ASN for auth events that arrive without one, from
+Team Cymru's free IP-to-ASN service over DoH, cached per address and budgeted so
+the cost falls on rare login events. A country sent by the connector always
+wins. Still open if wanted: enrich ordinary (non-auth) traffic too, so "where
+your visitors are" is fuller on those connectors — left out for now to keep the
+subrequest budget for logins.
 
 ### 3. An API-only backend looks empty
 
