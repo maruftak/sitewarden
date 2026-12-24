@@ -1,10 +1,19 @@
-import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import {
+  createExecutionContext,
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+  waitOnExecutionContext,
+} from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { eventBatchSchema, type ServerEvent } from "@soc/shared";
 import { verifySignature } from "../../../apps/ingest/src/lib/signature.ts";
-import { resetLocal } from "../src/index.ts";
+import worker, { resetStatus, STATUS_PATH, type Env } from "../src/index.ts";
+import { resetLocal, WAIT_MS } from "../src/local.ts";
 import { bucketKey, isUrgent, loginPaths, requestEvent } from "../src/events.ts";
+import { Folder } from "../src/fold.ts";
+import { checkConnection, sendConfig } from "../src/send.ts";
 
 interface Sent {
   headers: Headers;
@@ -16,6 +25,8 @@ let ingestStatus = 202;
 let originStatus = 200;
 
 beforeEach(() => {
+  Object.assign(WAIT_MS, { urgent: 1, routine: 1, direct: 1 });
+  resetStatus();
   sent = [];
   ingestStatus = 202;
   originStatus = 200;
@@ -54,9 +65,18 @@ async function visit(
 }
 
 /** The connector's real buffer, or a fresh one for tests that drive it directly. */
-const stub = (name = "buffer") => env.BUFFER.get(env.BUFFER.idFromName(name));
+const buffers = env.BUFFER as NonNullable<Env["BUFFER"]>;
+const stub = (name = "buffer") => buffers.get(buffers.idFromName(name));
 let n = 0;
 const fresh = () => stub(`test-${(n += 1)}`);
+/** A buffer that has already sent its first events, so routine ones wait. */
+async function warm() {
+  const b = fresh();
+  await runInDurableObject(b, (instance) => {
+    (instance as unknown as { fresh: boolean }).fresh = false;
+  });
+  return b;
+}
 const events = () => sent.flatMap((s) => eventBatchSchema.parse(JSON.parse(s.body)).events);
 
 describe("proxying", () => {
@@ -153,10 +173,198 @@ describe("buffering and sending", () => {
   });
 });
 
+describe("nothing is left behind", () => {
+  const arrived = () => events().map((e) => e.path);
+
+  /** One visitor, then silence: no later request to push the batch along. */
+  async function loneVisit(path: string, e: Partial<Env> = {}, init: RequestInit = {}) {
+    const c = createExecutionContext();
+    const res = await worker.fetch(
+      new Request(`https://shop.example${path}`, {
+        ...init,
+        headers: { "cf-connecting-ip": "203.0.113.20", "user-agent": CHROME },
+      }) as Request<unknown, IncomingRequestCfProperties>,
+      { ...env, ...e } as Env,
+      c,
+    );
+    await waitOnExecutionContext(c);
+    return res;
+  }
+
+  test("the only visitor of a quiet hour is reported", async () => {
+    await loneVisit("/lonely");
+    await runDurableObjectAlarm(stub());
+    expect(arrived()).toContain("/lonely");
+  });
+
+  test("the very first visit is sent at once, so setup can be confirmed", async () => {
+    const b = fresh();
+    const visitEvent: ServerEvent = {
+      type: "request",
+      ts: Date.now(),
+      ip: "x",
+      path: "/first",
+      status: 200,
+    };
+    await runInDurableObject(b, async (instance) => {
+      await instance.add([visitEvent]);
+      expect(arrived()).toEqual(["/first"]);
+      await instance.add([{ ...visitEvent, path: "/second" }]);
+      expect(arrived()).toEqual(["/first"]);
+    });
+  });
+
+  test("without a buffer the isolate folds and sends by itself", async () => {
+    const c = createExecutionContext();
+    const e = { ...env, BUFFER: undefined } as Env;
+    for (const path of ["/menu", "/menu", "/.env"]) {
+      await worker.fetch(
+        new Request(`https://shop.example${path}`, {
+          headers: { "cf-connecting-ip": "203.0.113.20", "user-agent": CHROME },
+        }) as Request<unknown, IncomingRequestCfProperties>,
+        e,
+        c,
+      );
+    }
+    await waitOnExecutionContext(c);
+    const total = events().reduce((sum, x) => sum + (x.count ?? 1), 0);
+    expect(total).toBe(3);
+    // Undeliverable events wait for the next visitor.
+    ingestStatus = 503;
+    await loneVisit("/later", { BUFFER: undefined });
+    ingestStatus = 202;
+    sent = [];
+    await loneVisit("/again", { BUFFER: undefined });
+    expect(arrived().sort()).toEqual(["/again", "/later"]);
+  });
+
+  test("a buffer that refuses calls loses nothing either", async () => {
+    const broken = {
+      idFromName: () => "x",
+      get: () => ({ add: async () => Promise.reject(new Error("over limit")) }),
+    };
+    await loneVisit("/one", { BUFFER: broken as unknown as Env["BUFFER"] });
+    await loneVisit("/two", { BUFFER: undefined });
+    expect(arrived().sort()).toEqual(["/one", "/two"]);
+  });
+
+  test("a flood of ordinary requests doesn't wait for the routine send", async () => {
+    const b = await warm();
+    await runInDurableObject(b, async (instance) => {
+      const page: ServerEvent = {
+        type: "request",
+        ts: Date.now(),
+        ip: "203.0.113.66",
+        path: "/",
+        status: 200,
+      };
+      await instance.add(Array.from({ length: 150 }, () => page));
+      expect(sent).toHaveLength(0);
+      await instance.add(Array.from({ length: 60 }, () => page));
+      expect(events()[0]).toMatchObject({ ip: "203.0.113.66", count: 210 });
+    });
+  });
+});
+
+describe("folding", () => {
+  test("keeps when the first request came and how long the rest took", () => {
+    const f = new Folder();
+    const page: ServerEvent = {
+      type: "request",
+      ts: 1_000,
+      ip: "x",
+      path: "/",
+      status: 200,
+      query: "a=1",
+    };
+    for (const ts of [1_000, 61_000, 31_000]) f.add({ ...page, ts });
+    f.add({ ...page, ts: 90_000, path: "/other" });
+    expect(f.size).toBe(2);
+    expect(f.drain()).toEqual([
+      expect.objectContaining({ path: "/", ts: 1_000, spanMs: 60_000, count: 3, query: undefined }),
+      expect.objectContaining({ path: "/other", ts: 90_000, count: 1 }),
+    ]);
+    expect(f.drain()).toEqual([]);
+  });
+});
+
+describe("what an event says", () => {
+  const eventFor = (path: string, contentType: string | null = "text/html; charset=utf-8") =>
+    requestEvent(
+      new Request(`https://shop.example${path}`),
+      new Response("x", contentType ? { headers: { "content-type": contentType } } : {}),
+      0,
+      0,
+      ["/wp-login.php", "/admin"],
+    );
+
+  test("the media type, without its parameters", () => {
+    expect(eventFor("/").contentType).toBe("text/html");
+    expect(eventFor("/.env", "text/plain").contentType).toBe("text/plain");
+  });
+
+  test("whether it was one of the login pages, exactly", () => {
+    expect(eventFor("/wp-login.php").loginPage).toBe(true);
+    expect(eventFor("/Admin/").loginPage).toBe(true);
+    expect(eventFor("/admin/settings").loginPage).toBeUndefined();
+    expect(eventFor("/").loginPage).toBeUndefined();
+  });
+});
+
+describe("the status page", () => {
+  const ask = async (key: string) => visit(`${STATUS_PATH}?key=${key}`);
+
+  test("tells whoever knows the public key whether the connection works", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json({ entries: [] }));
+    const res = await ask(env.SITE_KEY);
+    expect(await res.json()).toMatchObject({
+      connector: "sitewarden-cloudflare",
+      connection: "ok",
+      buffered: true,
+      blocking: false,
+    });
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  test.each([
+    [401, { error: "bad_signature" }, "bad_signature"],
+    [500, "oops", "status_500"],
+  ])("%i from us is passed on in a word", async (status, body, said) => {
+    vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json(body, { status }));
+    expect(((await (await ask(env.SITE_KEY)).json()) as { connection: string }).connection).toBe(
+      said,
+    );
+  });
+
+  test("anyone else gets the site's own page", async () => {
+    expect(await (await ask("pk_live_guess")).text()).toBe("origin page");
+  });
+
+  test("a missing secret and an unreachable service are told apart", async () => {
+    expect(
+      await checkConnection({ ingestUrl: "https://in.test", siteKey: "pk", secretKey: "" }),
+    ).toBe("missing_secret_key");
+    vi.mocked(globalThis.fetch).mockRejectedValue(new TypeError("offline"));
+    expect(
+      await checkConnection({ ingestUrl: "https://in.test", siteKey: "pk", secretKey: "s" }),
+    ).toBe("unreachable");
+  });
+
+  test("pasted settings are cleaned up", () => {
+    expect(
+      sendConfig({
+        INGEST_URL: " https://in.test/v1/collect\n",
+        SITE_KEY: "pk ",
+        SECRET_KEY: "\tsk",
+      }),
+    ).toEqual({ ingestUrl: "https://in.test", siteKey: "pk", secretKey: "sk" });
+  });
+});
+
 describe("snippet beacons on the site's own domain", () => {
   test("are relayed as page views and never reach the origin", async () => {
     const origin = vi.mocked(globalThis.fetch);
-    const res = await visit("/_soc/collect", {
+    const res = await visit("/_sitewarden/collect", {
       method: "POST",
       body: JSON.stringify({
         k: "ignored",
@@ -181,11 +389,11 @@ describe("snippet beacons on the site's own domain", () => {
     ["POST", "{nope", 400],
     ["POST", "x".repeat(3000), 413],
   ])("%s with a bad body -> %i", async (method, body, status) => {
-    expect((await visit("/_soc/collect", { method, body })).status).toBe(status);
+    expect((await visit("/_sitewarden/collect", { method, body })).status).toBe(status);
   });
 
   test("page views are held and sent with the next flush", async () => {
-    const b = fresh();
+    const b = await warm();
     await runInDurableObject(b, async (instance) => {
       await instance.add([
         {
@@ -308,7 +516,7 @@ describe("edge cases", () => {
   });
 
   test("a nonsense FLUSH_MINUTES falls back to five minutes", async () => {
-    const b = fresh();
+    const b = await warm();
     await runInDurableObject(b, async (instance, state) => {
       (instance as unknown as { env: { FLUSH_MINUTES: string } }).env.FLUSH_MINUTES = "0";
       await instance.add([{ type: "pageview", ts: 1, ip: "x" }]);
@@ -318,7 +526,7 @@ describe("edge cases", () => {
   });
 
   test("beacon numbers out of range are ignored", async () => {
-    const res = await visit("/_soc/collect", {
+    const res = await visit("/_sitewarden/collect", {
       method: "POST",
       body: JSON.stringify({ p: 5, sw: -1, sh: 1.5, r: 7, wd: "yes" }),
     });

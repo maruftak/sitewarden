@@ -2,7 +2,8 @@ import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { verifySignature } from "../../../apps/ingest/src/lib/signature.ts";
 import { fetchLists, REFRESH_MS, resetLists, shouldBlock } from "../src/blocklist.ts";
-import worker, { resetLocal, type Env } from "../src/index.ts";
+import worker, { type Env } from "../src/index.ts";
+import { resetLocal, WAIT_MS } from "../src/local.ts";
 
 interface Entry {
   kind: string;
@@ -18,7 +19,9 @@ let originCalls = 0;
 
 const cfg = { ingestUrl: "https://in.test/", siteKey: env.SITE_KEY, secretKey: env.SECRET_KEY };
 
-beforeEach(() => {
+beforeEach(async () => {
+  await caches.default.delete(`https://sitewarden.internal/lists/${env.SITE_KEY}`);
+  Object.assign(WAIT_MS, { urgent: 1, routine: 1, direct: 1 });
   entries = [];
   listStatus = 200;
   listCalls = [];
@@ -121,27 +124,37 @@ describe("lists", () => {
     const lists = await fetchLists(cfg);
     expect(lists?.block.map((e) => e.value)).toEqual(["203.0.113.1", "XX"]);
     const c = ctx();
-    shouldBlock(cfg, c, { ip: "203.0.113.1" });
+    await shouldBlock(cfg, c, { ip: "203.0.113.1" });
     await waitOnExecutionContext(c);
-    expect(shouldBlock(cfg, ctx(), { ip: "203.0.113.1" })).toBe(false);
-    expect(shouldBlock(cfg, ctx(), { ip: "198.51.100.1", country: "XX" })).toBe(true);
+    expect(await shouldBlock(cfg, ctx(), { ip: "203.0.113.1" })).toBe(false);
+    expect(await shouldBlock(cfg, ctx(), { ip: "198.51.100.1", country: "XX" })).toBe(true);
   });
 
   test("refreshes once a minute and keeps the last good lists through failures", async () => {
     entries = [{ kind: "block", match: "ip", value: "203.0.113.5" }];
     const t0 = 1_000_000;
     let c = ctx();
-    shouldBlock(cfg, c, { ip: "203.0.113.5" }, t0);
+    await shouldBlock(cfg, c, { ip: "203.0.113.5" }, t0);
     await waitOnExecutionContext(c);
-    expect(shouldBlock(cfg, ctx(), { ip: "203.0.113.5" }, t0 + 1)).toBe(true);
+    expect(await shouldBlock(cfg, ctx(), { ip: "203.0.113.5" }, t0 + 1)).toBe(true);
     expect(listCalls).toHaveLength(1);
 
     listStatus = 503;
     c = ctx();
-    shouldBlock(cfg, c, { ip: "203.0.113.5" }, t0 + REFRESH_MS);
+    await shouldBlock(cfg, c, { ip: "203.0.113.5" }, t0 + REFRESH_MS);
     await waitOnExecutionContext(c);
     expect(listCalls).toHaveLength(2);
-    expect(shouldBlock(cfg, ctx(), { ip: "203.0.113.5" }, t0 + REFRESH_MS + 1)).toBe(true);
+    expect(await shouldBlock(cfg, ctx(), { ip: "203.0.113.5" }, t0 + REFRESH_MS + 1)).toBe(true);
+  });
+
+  test("a new isolate starts from the lists another one left nearby", async () => {
+    entries = [{ kind: "block", match: "ip", value: "203.0.113.5" }];
+    const c = ctx();
+    await shouldBlock(cfg, c, { ip: "203.0.113.5" });
+    await waitOnExecutionContext(c);
+    resetLists();
+    listStatus = 503;
+    expect(await shouldBlock(cfg, ctx(), { ip: "203.0.113.5" })).toBe(true);
   });
 
   test("a response that isn't a list is no list", async () => {

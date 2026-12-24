@@ -21,10 +21,12 @@ export function requestEvent(
   response: Response,
   startMs: number,
   now = Date.now(),
+  logins: readonly string[] = [],
 ): ServerEvent {
   const url = new URL(request.url);
   const header = response.headers.get("content-length");
   const len = header === null ? Number.NaN : Number(header);
+  const page = url.pathname.replace(/(.)\/+$/, "$1").toLowerCase();
   return {
     type: "request",
     ts: now,
@@ -36,6 +38,9 @@ export function requestEvent(
     ua: truncateUtf8(request.headers.get("user-agent") ?? "", 512) || undefined,
     durationMs: Math.max(0, now - startMs),
     bytes: Number.isFinite(len) && len >= 0 ? len : undefined,
+    contentType: response.headers.get("content-type")?.split(";")[0]?.trim().slice(0, 64),
+    // Exactly the page itself: /admin is, /admin/settings isn't.
+    loginPage: logins.some((p) => p.toLowerCase() === page) || undefined,
     ...geo(request.cf as CfInfo | undefined),
   };
 }

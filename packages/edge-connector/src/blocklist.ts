@@ -12,12 +12,15 @@ export interface Lists {
 }
 
 let lists: Lists | null = null;
+/** Whether this isolate has looked for lists another one left behind. */
+let looked = false;
 let fetchedAt = 0;
 let refreshing: Promise<void> | null = null;
 
 /** Test hook: forget this isolate's lists. */
 export function resetLists(): void {
   lists = null;
+  looked = false;
   fetchedAt = 0;
   refreshing = null;
 }
@@ -50,23 +53,54 @@ export async function fetchLists(cfg: SendConfig): Promise<Lists | null> {
   }
 }
 
+/** Kept in this Cloudflare location for a day, for isolates that start later. */
+const SHARED_S = 86_400;
+const sharedUrl = (cfg: SendConfig) => `https://sitewarden.internal/lists/${cfg.siteKey}`;
+
+async function sharedLists(cfg: SendConfig): Promise<Lists | null> {
+  try {
+    const hit = await caches.default.match(sharedUrl(cfg));
+    return hit ? ((await hit.json()) as Lists) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function shareLists(cfg: SendConfig, fresh: Lists): Promise<void> {
+  try {
+    await caches.default.put(
+      sharedUrl(cfg),
+      Response.json(fresh, { headers: { "cache-control": `max-age=${SHARED_S}` } }),
+    );
+  } catch {
+    // Only a shortcut: the next isolate fetches its own.
+  }
+}
+
 /**
  * Block mode (SPEC §11): should this request get a 403? Decides with the
  * lists this isolate already has and refreshes them in the background, so no
- * visitor ever waits on the network. With no lists yet, everyone passes
+ * visitor ever waits on our network. A new isolate starts from the lists
+ * another one left in Cloudflare's local cache; with none, everyone passes
  * (fail open). Allow entries win over blocks.
  */
-export function shouldBlock(
+export async function shouldBlock(
   cfg: SendConfig,
   ctx: ExecutionContext,
   subject: ListSubject,
   now = Date.now(),
-): boolean {
+): Promise<boolean> {
+  if (!lists && !looked) {
+    looked = true;
+    lists = await sharedLists(cfg);
+  }
   if (now - fetchedAt >= REFRESH_MS && !refreshing) {
     fetchedAt = now;
     refreshing = fetchLists(cfg)
-      .then((fresh) => {
-        if (fresh) lists = fresh;
+      .then(async (fresh) => {
+        if (!fresh) return;
+        lists = fresh;
+        await shareLists(cfg, fresh);
       })
       .finally(() => {
         refreshing = null;

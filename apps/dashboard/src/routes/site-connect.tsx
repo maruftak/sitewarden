@@ -33,7 +33,7 @@ function SnippetStep({ publicKey, builder }: { publicKey: string; builder: Build
   const src = `${window.location.origin}${__SNIPPET_PATH__}`;
   // With the connector in front, beacons go to the site's own domain and are
   // relayed in its batches (ADR 0004 §3).
-  const endpoint = builder === "cloudflare" ? ' data-endpoint="/_soc/collect"' : "";
+  const endpoint = builder === "cloudflare" ? ' data-endpoint="/_sitewarden/collect"' : "";
   const tag = `<script async src="${src}" integrity="${__SNIPPET_SRI__}" crossorigin="anonymous" data-site="${publicKey}"${endpoint}></script>`;
   return (
     <section className="flex flex-col gap-3" aria-labelledby="snippet-heading">
