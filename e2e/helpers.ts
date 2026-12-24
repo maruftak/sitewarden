@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 import * as OTPAuth from "otpauth";
+import { readConnectionCode } from "@soc/shared";
 
 export const MOCK = "http://127.0.0.1:8025";
 
@@ -85,6 +86,12 @@ export async function readBackupCodes(page: Page): Promise<string[]> {
   return codes;
 }
 
+/** The connection code on a Connect page, which hides it until asked. */
+export async function readCode(page: Page): Promise<string> {
+  await page.getByRole("button", { name: "Show Connection code" }).click();
+  return (await page.getByText(/^sw1\./).textContent())?.trim() ?? "";
+}
+
 const PROJECT_OCTET: Record<string, number> = { chromium: 1, firefox: 2, webkit: 3, mobile: 4 };
 
 /**
@@ -128,12 +135,15 @@ export async function ownerWithVerifiedSite(
   await page.getByRole("link", { name: "Add a website" }).first().click();
   await page.getByLabel("Website address").fill(domain);
   await page.getByRole("button", { name: "Add website" }).click();
-  const secretKey = (await page.locator("code").first().textContent())?.trim() ?? "";
-  await page.getByLabel("I've saved the secret key somewhere safe").check();
-  await page.getByRole("button", { name: "Continue" }).click();
-  const txt = (await page.locator("code").first().textContent())?.trim() ?? "";
+  await page.getByText("WordPress", { exact: true }).click();
+  const code = await readCode(page);
+  const secretKey = readConnectionCode(code)?.secretKey ?? "";
+  await page.getByText("Prove that it's yours another way").click();
+  const txt = (await page.getByText(/^sitewarden-verify=/).textContent())?.trim() ?? "";
   await page.request.post(`${MOCK}/zones`, { data: { name: domain, records: { TXT: [txt] } } });
   await page.getByRole("button", { name: "Check now" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Ownership confirmed" })).toBeVisible();
+  await page.getByRole("link", { name: "Overview" }).click();
   await expect(page.getByRole("heading", { name: "Waiting for the first visit" })).toBeVisible();
   const [, orgId = "", siteId = ""] =
     new URL(page.url()).pathname.match(/^\/o\/([^/]+)\/sites\/([^/]+)/) ?? [];

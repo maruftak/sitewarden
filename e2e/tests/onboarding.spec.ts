@@ -5,11 +5,13 @@
  */
 import { expect, test } from "@playwright/test";
 import * as OTPAuth from "otpauth";
+import { readConnectionCode } from "@soc/shared";
 import {
   expectAccessible,
   magicLink,
   MOCK,
   readBackupCodes,
+  readCode,
   skipPasskeyPrompt,
 } from "../helpers.ts";
 
@@ -58,25 +60,36 @@ test("new owner signs up, secures the account, adds and verifies a site", async 
   await page.getByLabel("Website address").fill(`https://${domain}/`);
   await page.getByRole("button", { name: "Add website" }).click();
 
-  await expect(page.getByRole("heading", { name: "Save your secret key" })).toBeVisible();
-  const secretKey = await page.locator("code").first().textContent();
-  expect(secretKey).toMatch(/^sk_live_/);
-  await page.getByLabel("I've saved the secret key somewhere safe").check();
-  await page.getByRole("button", { name: "Continue" }).click();
-
-  await expect(page.getByRole("heading", { name: "Confirm you own it" })).toBeVisible();
+  // One question, then one code to copy, then one check.
+  await expect(page.getByRole("heading", { name: domain })).toBeVisible();
+  await expect(page.getByText("Not verified")).toBeVisible();
+  await page.getByText("WordPress", { exact: true }).click();
   await expectAccessible(page);
-  const txt = (await page.locator("code").first().textContent())?.trim() ?? "";
-  await page.getByRole("button", { name: "Check now" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Not found yet" })).toBeVisible();
+  const code = await readCode(page);
+  const { verifyToken = "", secretKey = "" } = readConnectionCode(code) ?? {};
+  expect(secretKey).toMatch(/^sk_live_/);
+  const plugin = await page.request.get("/connectors/sitewarden-wordpress.zip");
+  expect(plugin.ok()).toBe(true);
+  expect((await plugin.body()).subarray(0, 2).toString()).toBe("PK");
 
+  await page.getByRole("button", { name: "Check now" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Not there yet" })).toBeVisible();
+  await page.getByText("Prove that it's yours another way").click();
+  const txt = (await page.getByText(/^sitewarden-verify=/).textContent())?.trim() ?? "";
+  expect(txt).toBe(`sitewarden-verify=${verifyToken}`);
+  await expectAccessible(page);
   await page.request.post(`${MOCK}/zones`, { data: { name: domain, records: { TXT: [txt] } } });
   await page.getByRole("button", { name: "Check now" }).click();
-
-  await expect(page.getByRole("heading", { name: domain })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Ownership confirmed" })).toBeVisible();
+
+  // The code lives in this tab only: after a reload nobody can read it again.
+  await page.reload();
+  await page.getByText("WordPress", { exact: true }).click();
+  await expect(page.getByRole("button", { name: "Show my connection code" })).toBeVisible();
+  await expect(page.getByText(/sw1\./)).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Overview" }).click();
   await expect(page.getByRole("heading", { name: "Waiting for the first visit" })).toBeVisible();
-  await expect(page.getByText(secretKey ?? "")).toHaveCount(0);
   await expectAccessible(page);
 
   // Expert mode reveals machine detail; Simple hides it.

@@ -47,10 +47,12 @@ describe("probe", () => {
 
     expect(await probe("nowhere.example.com")).toMatchObject({
       status: "down",
-      reason: "Domain does not resolve",
+      reason: "This domain has no address yet. Check the spelling, or its DNS settings",
     });
     world.dns["inside.example.com"] = { A: ["10.0.0.5"] };
-    expect((await probe("inside.example.com")).reason).toBe("Domain resolves to a private address");
+    expect((await probe("inside.example.com")).reason).toBe(
+      "This domain points to a private address, which we never visit",
+    );
 
     publicHost("slow.example.com");
     world.http["https://slow.example.com/"] = () => {

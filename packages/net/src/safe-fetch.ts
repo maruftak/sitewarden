@@ -56,8 +56,12 @@ export async function assertPublicHost(host: string, dohUrl?: string): Promise<v
   const [v4, v6] = await Promise.all([resolve(host, "A", dohUrl), resolve(host, "AAAA", dohUrl)]);
   // CNAME chains appear in Answer with other types; resolve() filters to A/AAAA only.
   const ips = [...v4, ...v6];
-  if (ips.length === 0) throw new UnsafeTargetError("Domain does not resolve");
-  if (!ips.every(isPublicIp)) throw new UnsafeTargetError("Domain resolves to a private address");
+  if (ips.length === 0)
+    throw new UnsafeTargetError(
+      "This domain has no address yet. Check the spelling, or its DNS settings",
+    );
+  if (!ips.every(isPublicIp))
+    throw new UnsafeTargetError("This domain points to a private address, which we never visit");
 }
 
 async function readCapped(

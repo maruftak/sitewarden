@@ -8,23 +8,10 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { build, type BuildOptions } from "esbuild";
 import { tarGz, zip, type ArchiveFile } from "./archive.ts";
+import type { Download, Manifest } from "./manifest.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const PACKAGES = path.join(ROOT, "..", "packages");
-
-export interface Download {
-  file: string;
-  version: string;
-  bytes: number;
-  sha256: string;
-}
-
-/** What the dashboard shows next to each download button. */
-export interface Manifest {
-  wordpress: Download;
-  worker: Download;
-  node: Download;
-}
 
 export interface Connectors {
   manifest: Manifest;

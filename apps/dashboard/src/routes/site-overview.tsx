@@ -3,7 +3,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import type { TrafficRange } from "@soc/shared";
 import { countryName, flag, formatCount, formatPercent, timeAgo } from "../lib/format.ts";
 import { useMode } from "../lib/prefs.ts";
-import { useCanManage, useSite } from "../lib/site.ts";
+import { useSite } from "../lib/site.ts";
 import { useSiteIncidents } from "../lib/security.ts";
 import { fillSeries, useBreakdown, useOverview, useTrafficStatus } from "../lib/traffic.ts";
 import { Banner } from "../ui/Banner.tsx";
@@ -12,7 +12,18 @@ import { ApiErrorView, Loading } from "../ui/Guards.tsx";
 import { Panel } from "../ui/Panel.tsx";
 import { RangePicker, rangeTimeFormatter } from "../ui/RangePicker.tsx";
 import { Term } from "../ui/Term.tsx";
-import { VerifyPanel } from "./verify-panel.tsx";
+
+function ConnectLink({ orgId, siteId }: { orgId: string; siteId: string }) {
+  return (
+    <Link
+      to="/o/$orgId/sites/$siteId/connect"
+      params={{ orgId, siteId }}
+      className="inline-flex min-h-11 items-center rounded-lg bg-ink px-4 font-medium text-paper shadow-raised hover:bg-ink/90"
+    >
+      Connect your website
+    </Link>
+  );
+}
 
 function WaitingForFirstEvent({ orgId, siteId }: { orgId: string; siteId: string }) {
   return (
@@ -32,13 +43,7 @@ function WaitingForFirstEvent({ orgId, siteId }: { orgId: string; siteId: string
           As soon as your website sends anything, this page fills in by itself. It usually takes
           under a minute after you add the code.
         </p>
-        <Link
-          to="/o/$orgId/sites/$siteId/connect"
-          params={{ orgId, siteId }}
-          className="inline-flex min-h-11 items-center rounded-lg bg-ink px-4 font-medium text-paper shadow-raised hover:bg-ink/90"
-        >
-          Connect your website
-        </Link>
+        <ConnectLink orgId={orgId} siteId={siteId} />
       </Panel>
     </div>
   );
@@ -211,26 +216,19 @@ function Stats({ orgId, siteId, timeZone }: { orgId: string; siteId: string; tim
 export function SiteOverviewPage() {
   const { orgId, siteId } = useParams({ from: "/o/$orgId/sites/$siteId/" });
   const site = useSite(orgId, siteId);
-  const canManage = useCanManage(orgId);
   const verified = Boolean(site.data?.verifiedAt);
-  const status = useTrafficStatus(orgId, siteId, verified);
+  const status = useTrafficStatus(orgId, siteId, { enabled: verified });
 
   if (site.isPending) return <Loading />;
   if (site.isError) return <ApiErrorView error={site.error} />;
   if (!verified) {
     return (
-      <div className="flex flex-col gap-4">
-        <Banner tone="attention" title="Ownership not confirmed yet">
-          We won't check this website until you prove it's yours.
+      <div className="flex flex-col items-start gap-4">
+        <Banner tone="attention" title="Not connected yet">
+          Connect this website and confirm that it's yours. Until then we don't check it or record
+          anything about it.
         </Banner>
-        {canManage ? (
-          <Panel>
-            <h2 className="mb-4 text-lg font-semibold">Confirm ownership</h2>
-            <VerifyPanel orgId={orgId} site={site.data} onVerified={() => site.refetch()} />
-          </Panel>
-        ) : (
-          <p className="text-ink-soft">Ask an owner or admin of this workspace to confirm it.</p>
-        )}
+        <ConnectLink orgId={orgId} siteId={siteId} />
       </div>
     );
   }

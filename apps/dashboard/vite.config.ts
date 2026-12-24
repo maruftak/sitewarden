@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type Plugin } from "vite";
+import { buildConnectors, contentType, type Connectors } from "../../connectors/src/index.ts";
 import { buildSnippet } from "../../packages/snippet/src/build-lib.ts";
 
 /** Versioned path: a new snippet version gets a new file, so pinned SRI hashes never break. */
@@ -14,7 +15,7 @@ const SNIPPET_PATH = "/s/v1.js";
 function snippetPlugin(ingestUrl: string): Plugin {
   let code = "";
   return {
-    name: "soc-snippet",
+    name: "sitewarden-snippet",
     async config() {
       code = await buildSnippet(ingestUrl);
       const sri = `sha384-${createHash("sha384").update(code).digest("base64")}`;
@@ -39,6 +40,35 @@ function snippetPlugin(ingestUrl: string): Plugin {
   };
 }
 
+/**
+ * Builds what people install on their websites (WordPress plugin, Cloudflare
+ * Worker, Node.js package) and serves it from /connectors/, so the Connect
+ * page always offers the version that matches this dashboard.
+ */
+function connectorsPlugin(): Plugin {
+  let built: Connectors;
+  return {
+    name: "sitewarden-connectors",
+    async config() {
+      built = await buildConnectors();
+      return { define: { __CONNECTORS__: JSON.stringify(built.manifest) } };
+    },
+    configureServer(server) {
+      server.middlewares.use("/connectors", (req, res, next) => {
+        const name = (req.url ?? "").slice(1).split("?")[0] ?? "";
+        const data = built.files.get(name);
+        if (!data) return next();
+        res.setHeader("content-type", contentType(name));
+        res.end(data);
+      });
+    },
+    generateBundle() {
+      for (const [name, data] of built.files)
+        this.emitFile({ type: "asset", fileName: `connectors/${name}`, source: data });
+    },
+  };
+}
+
 const API = process.env.API_ORIGIN ?? "http://127.0.0.1:8787";
 
 export default defineConfig(({ mode, command }) => {
@@ -52,7 +82,7 @@ export default defineConfig(({ mode, command }) => {
   const ingestUrl =
     env.VITE_INGEST_URL ?? (mode === "production" ? "" : "http://127.0.0.1:8788/v1/collect");
   return {
-    plugins: [react(), tailwindcss(), snippetPlugin(ingestUrl)],
+    plugins: [react(), tailwindcss(), snippetPlugin(ingestUrl), connectorsPlugin()],
     server: { port: 5173, strictPort: true, proxy: { "/api": API } },
     preview: { port: 4173, strictPort: true, proxy: { "/api": API } },
     build: { target: "es2022", sourcemap: false },

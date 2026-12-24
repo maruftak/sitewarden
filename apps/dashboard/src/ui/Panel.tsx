@@ -43,7 +43,7 @@ export function PageTitle({
       {eyebrow ? (
         <p className="font-mono text-xs tracking-[0.14em] text-ink-faint uppercase">{eyebrow}</p>
       ) : null}
-      <h1 className="text-display font-semibold">{title}</h1>
+      <h1 className="text-display font-semibold wrap-anywhere">{title}</h1>
       {children ? <div className="max-w-prose text-lg text-ink-soft">{children}</div> : null}
     </header>
   );

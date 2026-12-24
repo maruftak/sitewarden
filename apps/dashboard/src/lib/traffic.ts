@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type {
   LiveRow,
   SeriesPoint,
+  SourceSeen,
   TopRow,
   TrafficAudience,
   TrafficDimension,
@@ -18,6 +19,12 @@ export interface Overview {
   summary: TrafficSummary;
   series: SeriesPoint[];
   lastEventAt: number | null;
+}
+
+export interface TrafficStatus {
+  lastEventAt: number | null;
+  /** When each connection was last heard from. */
+  sources: SourceSeen[];
 }
 
 /** Live views refresh every 10 seconds while the tab is visible (SPEC §10). */
@@ -41,8 +48,7 @@ export const trafficApi = {
     ).then((r) => r.rows),
   live: (orgId: string, siteId: string) =>
     api<{ rows: LiveRow[] }>(`${base(orgId, siteId)}/live?limit=100`).then((r) => r.rows),
-  status: (orgId: string, siteId: string) =>
-    api<{ lastEventAt: number | null }>(`${base(orgId, siteId)}/status`),
+  status: (orgId: string, siteId: string) => api<TrafficStatus>(`${base(orgId, siteId)}/status`),
 };
 
 export function useOverview(orgId: string, siteId: string, range: TrafficRange, enabled = true) {
@@ -77,13 +83,21 @@ export function useLive(orgId: string, siteId: string) {
   });
 }
 
-/** Polls only while we're still waiting for a site's first event. */
-export function useTrafficStatus(orgId: string, siteId: string, enabled = true) {
+/** Polls only while we're waiting: for a site's first event, or for one connection's. */
+export function useTrafficStatus(
+  orgId: string,
+  siteId: string,
+  { enabled = true, waitFor }: { enabled?: boolean; waitFor?: string } = {},
+) {
   return useQuery({
     queryKey: ["traffic", orgId, siteId, "status"],
     queryFn: () => trafficApi.status(orgId, siteId),
     enabled,
-    refetchInterval: (q) => (q.state.data?.lastEventAt ? false : LIVE_POLL_MS),
+    refetchInterval: (q) => {
+      const seen = q.state.data?.sources ?? [];
+      const arrived = waitFor ? seen.some((s) => s.source === waitFor) : seen.length > 0;
+      return arrived ? false : LIVE_POLL_MS;
+    },
   });
 }
 

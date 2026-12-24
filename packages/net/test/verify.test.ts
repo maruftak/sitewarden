@@ -66,7 +66,7 @@ describe("meta", () => {
     fakeNet({ dns: { "example.com": { A: ["10.0.0.5"] } } });
     expect(await verifyDomain("example.com", TOKEN, "meta")).toEqual({
       ok: false,
-      reason: "Domain resolves to a private address",
+      reason: "This domain points to a private address, which we never visit",
     });
   });
 });
