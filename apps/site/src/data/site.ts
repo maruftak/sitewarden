@@ -170,7 +170,7 @@ export const INTEGRATIONS: Integration[] = [
       "WordPress sites get attacked constantly: password guessing on wp-login.php, xmlrpc.php floods and scans for vulnerable plugins. The edge connector sees all of it without touching your WordPress install.",
     steps: edgeSteps,
     notes:
-      "A WordPress plugin with login events is planned. Until then the edge connector sees requests to wp-login.php and xmlrpc.php.",
+      "Install the WordPress plugin for login events, plugin and theme changes and more; or, without touching WordPress, let the edge connector see requests to wp-login.php and xmlrpc.php.",
   },
   {
     slug: "wix",
@@ -226,13 +226,13 @@ export const INTEGRATIONS: Integration[] = [
     name: "Next.js",
     title: "Next.js security monitoring with an SDK",
     description:
-      "Detect injection attempts, scanners and login attacks in a Next.js app with our open Node SDK. Signed events, five lines of code.",
+      "Detect injection attempts, scanners and login attacks in a Next.js app with our open Node package. Signed events, a few lines of code.",
     method: "Node SDK",
     intro:
-      "The Node SDK sees every request your Next.js app handles and the login events you send it, signs them with your site's secret key and batches them so your app stays fast.",
+      "The Node package sees every request your Next.js app handles and the login events you send it, signs them with your connection code and batches them so your app stays fast.",
     steps: [
-      "Add your site and copy its public and secret keys (the secret is shown once).",
-      "Install @soc/sdk-node and create a monitor in middleware or a route handler.",
+      "Add your site and copy its connection code (shown once).",
+      "Install the sitewarden package and create a monitor in middleware or a route handler.",
       "Call monitor.auth() on login success and failure; usernames are hashed before they leave.",
       "Deploy: incidents appear in the dashboard as attacks come in.",
     ],
@@ -667,7 +667,7 @@ export const DOCS: Doc[] = [
     intro:
       "A small Worker on your own Cloudflare account, in front of your site. Requests go to your origin untouched; metadata is recorded after the response, buffered in your account and sent signed.",
     code: [
-      { label: "Secrets (from the Connect page)", text: "wrangler secret put SECRET_KEY" },
+      { label: "Secret (your connection code)", text: "wrangler secret put SITEWARDEN_CODE" },
       { label: "Block mode (wrangler.jsonc vars)", text: '"BLOCK_MODE": "on"' },
     ],
     points: [
@@ -687,7 +687,7 @@ export const DOCS: Doc[] = [
     code: [
       {
         label: "Create a monitor",
-        text: 'import { createMonitor } from "@soc/sdk-node";\n\nconst monitor = createMonitor({\n  siteKey: process.env.SOC_SITE_KEY,\n  secretKey: process.env.SOC_SECRET_KEY,\n});\n\napp.use(monitor.express());',
+        text: 'import { createMonitor } from "sitewarden";\n\nconst monitor = createMonitor({ code: process.env.SITEWARDEN_CODE });\n\napp.use(monitor.express());',
       },
       {
         label: "Report logins",
