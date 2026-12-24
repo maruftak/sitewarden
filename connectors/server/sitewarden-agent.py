@@ -1046,7 +1046,8 @@ def install(args):
         shutil.copyfile(os.path.realpath(__file__), os.path.join(HOME, "agent.py"))
     with open(COMMAND, "w", encoding="ascii") as f:
         f.write('#!/bin/sh\nexec %s %s/agent.py "$@"\n' % (sys.executable, HOME))
-    os.chmod(COMMAND, 0o755)
+    # COMMAND is a shell wrapper the operator runs, so it must be executable.
+    os.chmod(COMMAND, 0o755)  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
     if not os.path.isdir("/run/systemd/system"):
         print("\nThis server doesn't use systemd. Start the agent your own way:\n  %s run" % COMMAND)
         return 0
