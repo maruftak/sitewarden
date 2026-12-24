@@ -217,6 +217,21 @@ export function exposedFile(
   };
 }
 
+/** A page that doesn't exist should say so: status 404, not 200. */
+export function missingPages(status: number | null): Finding[] {
+  if (status !== 200) return [];
+  return [
+    {
+      id: "soft-404",
+      severity: "info",
+      title: "Pages that don't exist answer as if they did",
+      detail:
+        "An address we made up answered 200 (OK). Search engines may index broken links, and attack tools keep trying.",
+      fix: "Answer 404 for unknown addresses. In a single-page app, list the real routes in the host's rewrite rules instead of sending everything to the home page.",
+    },
+  ];
+}
+
 export interface EmailRecords {
   spf: string | null;
   dmarc: string | null;

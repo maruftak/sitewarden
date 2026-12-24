@@ -201,6 +201,35 @@ export function createJobs(db: DrizzleD1Database) {
     },
 
     /**
+     * When each site was last heard from, and on how many days, since `since`.
+     * Reads only those sites' recent rows, through the (org, site, hour) key.
+     */
+    async recentActivity(
+      refs: readonly { orgId: string; siteId: string }[],
+      since: number,
+    ): Promise<Map<string, { lastHour: number; days: number }>> {
+      const out = new Map<string, { lastHour: number; days: number }>();
+      for (let i = 0; i < refs.length; i += SITES_PER_STATEMENT) {
+        const rows = await db
+          .select({
+            siteId: rollupsHourly.siteId,
+            lastHour: sql<number>`max(${rollupsHourly.hour})`,
+            days: sql<number>`count(DISTINCT cast(${rollupsHourly.hour} / 86400000 AS integer))`,
+          })
+          .from(rollupsHourly)
+          .where(
+            and(
+              sql`(${rollupsHourly.orgId}, ${rollupsHourly.siteId}) IN (VALUES ${pairs(refs.slice(i, i + SITES_PER_STATEMENT))})`,
+              gt(rollupsHourly.hour, since),
+            ),
+          )
+          .groupBy(rollupsHourly.orgId, rollupsHourly.siteId);
+        for (const r of rows) out.set(r.siteId, { lastHour: r.lastHour, days: r.days });
+      }
+      return out;
+    },
+
+    /**
      * Hourly aggregates for sites already proven to belong to their org (the
      * caller takes org and site from the sites table). Re-running an hour is a
      * no-op.

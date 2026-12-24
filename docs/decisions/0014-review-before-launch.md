@@ -30,6 +30,18 @@
 | Request bodies had no size limit                 | 20 MB of JSON was parsed before being refused                                                                         | 64 KB                                                                                                             |
 | Reports stopped at 1,000 rows                    | Three sites over a year lost days without a word                                                                      | Up to 5,000, and beyond that an error instead of a wrong total                                                    |
 
+## Found and fixed: scheduled jobs
+
+| Problem                                                                                 | Why it mattered                                              | Now                                                                                       |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| Our weekly scan asks sites for `/.env` and friends, and their own connector reported it | Every connected site would get an "attack" from us each week | Probes carry a keyed mark for that site and day; ingest checks it and skips them          |
+| A site deleted in the last hour made the uptime job stop halfway                        | Other customers' sites went unchecked and unalerted          | Each site is handled on its own                                                           |
+| Verification lapsed without a word after two failed weekly checks                       | Ingest then refuses the site's events: monitoring just ended | Owners hear a week before, and when it happens                                            |
+| A disconnected site looked like a quiet one                                             | A theme update, or an intruder, can switch monitoring off    | A site that normally sends something daily and has been silent for a day is reported once |
+| Weekly reports read at most 1,000 hourly rows                                           | From the sixth site on, an agency's numbers were too low     | Summed in the database                                                                    |
+| "Visitors" in reports added up hourly visitors                                          | One person all day counted many times                        | Labelled "visits"                                                                         |
+| Scan results kept the values of the site's cookies                                      | We say we never store cookies                                | Names and flags only                                                                      |
+
 ## Decisions
 
 1. **The sender's clock is trusted only for differences.** `X-Timestamp` is signed, so `now - X-Timestamp` is the clock error. Event times are corrected by it and kept between 15 minutes ago and now.

@@ -7,7 +7,7 @@ import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createDb } from "@soc/db";
 import { channelAad, seal } from "@soc/notify";
-import { newId } from "@soc/shared";
+import { newId, SCAN_PARAM, scanToken } from "@soc/shared";
 import { KEY_LIMIT, resetMemoryLimits } from "../src/lib/limits.ts";
 import type { SiteMonitor } from "../src/monitor/site-monitor.ts";
 import { INLINE_CHARS } from "../src/routes/events.ts";
@@ -156,6 +156,23 @@ describe("no false alarms", () => {
     expect((await incidents(plain))[0]).toMatchObject({ severity: "critical" });
     expect((await incidents(spa))[0]).toMatchObject({ severity: "medium" });
     expect((await incidents(spa))[0]?.summary_simple).not.toContain("It may have worked");
+  });
+
+  test("our own weekly scan isn't reported as an attacker; a copied mark is", async () => {
+    const [site, other] = [await makeSite(), await makeSite()];
+    const mark = await scanToken(env.ENCRYPTION_KEY, site.siteId, Date.now());
+    const probe = { path: "/.env", status: 404, query: `${SCAN_PARAM}=${mark}`, ip: "81.2.69.40" };
+    await signedEvents(site, { events: [request(probe)] });
+    await signedEvents(other, { events: [request(probe)] });
+    await signedEvents(site, {
+      events: [request({ ...probe, query: `${SCAN_PARAM}=${"0".repeat(24)}`, ip: "81.2.69.41" })],
+    });
+    await flush(site);
+    await flush(other);
+    expect((await incidents(site)).map((i) => i.title)).toEqual([
+      expect.stringContaining("81.2.69.41"),
+    ]);
+    expect(await incidents(other)).toHaveLength(1);
   });
 
   test("one source coming back to the same site isn't called a wide campaign", async () => {

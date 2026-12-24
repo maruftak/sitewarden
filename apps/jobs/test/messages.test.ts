@@ -174,7 +174,7 @@ describe("weekly report", () => {
       at,
     );
     expect(text).toContain("Weekly report for Bakery");
-    expect(text).toContain("- Visitors: 50 (150 page views)");
+    expect(text).toContain("- Visits: 50 (150 page views)");
     expect(text).toContain("- Bot requests: 30; attack attempts: 5");
     expect(text).toContain("- Incidents: 1 new (0 high or critical), 1 still open");
     expect(text).toContain("- Uptime: 99.4%");
@@ -190,6 +190,39 @@ describe("weekly report", () => {
     expect(world.mail.some((m) => m.subject === "Your weekly soc-platform report: Bakery")).toBe(
       true,
     );
+  });
+
+  test("an agency's twelfth site is counted as fully as its first", async () => {
+    const at = Date.UTC(2026, 9, 5, 9);
+    const s = await makeSite("Agency");
+    const org = createDb(env).forOrg(s.orgId);
+    const ids = [s.siteId];
+    for (let i = 1; i < 12; i++) {
+      const id = newId();
+      ids.push(id);
+      await org.insert(schema.sites, {
+        id,
+        domainAscii: `client${i}.example.com`,
+        domainDisplay: `client${i}.example.com`,
+        publicKey: `pk_live_${id}`,
+        secretKeyHash: "0".repeat(64),
+        verifyToken: "t",
+        verifiedAt: 1,
+      });
+    }
+    // Every hour of the week on every site: 2,016 rows.
+    await env.DB.prepare(
+      "WITH RECURSIVE h(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM h WHERE n < 168) INSERT INTO rollups_hourly (org_id, site_id, hour, pageviews, visitors) SELECT ?1, s.id, ?2 - h.n * 3600000, 2, 1 FROM h, sites s WHERE s.org_id = ?1",
+    )
+      .bind(s.orgId, at)
+      .run();
+    const text = await buildReport(
+      createDb(env),
+      jobsConfig(env),
+      { orgId: s.orgId, name: "Agency" },
+      at,
+    );
+    expect(text.match(/- Visits: 168 \(336 page views\)/g)).toHaveLength(12);
   });
 
   test("a site with nothing yet still reads clearly", async () => {

@@ -44,7 +44,8 @@ export class UnsafeTargetError extends Error {
 }
 
 const DEFAULTS = { timeoutMs: 5000, maxBytes: 256 * 1024, maxRedirects: 3 } as const;
-const USER_AGENT = "Mozilla/5.0 (compatible; SOCPlatformVerifier/1.0)";
+const USER_AGENT =
+  "Mozilla/5.0 (compatible; SiteWarden/1.0; +https://github.com/maruftak/sitewarden)";
 
 function sameSite(a: string, b: string): boolean {
   const strip = (h: string) => h.replace(/^www\./, "");

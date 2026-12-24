@@ -92,7 +92,7 @@ export const reportRoutes = new Hono<AppEnv>().get(
       c.header("cache-control", "no-store");
       return c.body(
         toCsv(
-          ["date", "site", "page_views", "visitors", "bot_requests", "attack_attempts"],
+          ["date", "site", "page_views", "visits", "bot_requests", "attack_attempts"],
           rows.map((x) => [
             x.day,
             x.domain,

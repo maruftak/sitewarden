@@ -4,6 +4,9 @@ import {
   decide,
   deliver,
   openChannel,
+  plainText,
+  sendMail,
+  subject,
   type Alert,
   type AlertSeverity,
   type DeliveryDeps,
@@ -51,4 +54,37 @@ export async function notifyChannels(
     }
   }
   return sent;
+}
+
+/** Owners who get news by email when no channel took it (also bounds email use). */
+const MAX_OWNERS = 2;
+
+/**
+ * News that must not get lost, because it means we've stopped watching:
+ * goes to the workspace's channels and, if none took it, to its owners.
+ */
+export async function tellWorkspace(
+  env: Env,
+  config: JobsConfig,
+  orgId: string,
+  alert: Alert,
+  now: number,
+): Promise<number> {
+  const sent = await notifyChannels(env, config, orgId, alert, alert.severity, now);
+  if (sent) return sent;
+  const db = createDb(env);
+  const owners = await db.forOrg(orgId).select(schema.memberships, {
+    where: eq(schema.memberships.role, "owner"),
+    limit: MAX_OWNERS,
+  });
+  let mailed = 0;
+  for (const to of (await db.users.emailsFor(owners.map((o) => o.userId))).values()) {
+    try {
+      await sendMail(config.mail, { to, subject: subject(alert), text: plainText(alert) });
+      mailed += 1;
+    } catch (err) {
+      console.error("notice failed", err instanceof Error ? err.name : "unknown");
+    }
+  }
+  return mailed;
 }

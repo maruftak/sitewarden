@@ -52,7 +52,8 @@ export function ReportsPage() {
         ← All websites
       </Link>
       <PageTitle eyebrow={orgName ?? "Workspace"} title="Reports">
-        Visitors, bots and attacks for every website, from {from} to {to}.
+        Visits, bots and attacks for every website, from {from} to {to}. Someone who comes back an
+        hour or more later counts as another visit.
       </PageTitle>
       <div className="flex flex-wrap items-end gap-3 print:hidden">
         <Segmented<Preset>
@@ -143,7 +144,7 @@ function ReportBody({
             <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               {(
                 [
-                  ["Visitors", t.visitors],
+                  ["Visits", t.visitors],
                   ["Page views", t.pageviews],
                   ["Bot requests", t.botRequests],
                   ["Attack attempts", t.attackEvents],
@@ -165,7 +166,7 @@ function ReportBody({
                       Day
                     </th>
                     <th scope="col" className="py-1 text-right font-medium">
-                      Visitors
+                      Visits
                     </th>
                     <th scope="col" className="py-1 text-right font-medium">
                       Page views

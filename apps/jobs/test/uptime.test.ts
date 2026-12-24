@@ -184,3 +184,20 @@ describe("analytics points", () => {
     expect(writes[0]).toMatchObject({ indexes: [s.siteId], blobs: ["up"] });
   });
 });
+
+test("a site deleted since the list was made doesn't stop the others from being checked", async () => {
+  const [gone, down] = [await makeSite(), await makeSite()];
+  await emailChannel(down.orgId, "ops@shop.example");
+  await env.DB.prepare(
+    "INSERT INTO uptime_state (org_id, site_id, status, since) VALUES (?, ?, 'up', 1)",
+  )
+    .bind(down.orgId, down.siteId)
+    .run();
+  // With five buckets, positions 0 and 5 are checked in the same minute.
+  await useSites(gone, ...(await Promise.all([1, 2, 3, 4].map(() => makeSite()))), down);
+  await env.DB.prepare("DELETE FROM sites WHERE id = ?").bind(gone.siteId).run();
+  const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  expect(await checkUptime(env, at(Date.now()))).toEqual({ checked: 2, changed: 1 });
+  expect(world.mail.map((m) => m.subject)).toEqual([`[Down] ${down.domain} isn't responding`]);
+  expect(errors).not.toHaveBeenCalled();
+});

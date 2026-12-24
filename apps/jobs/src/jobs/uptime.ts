@@ -5,7 +5,7 @@
  * when a site goes down and when it comes back.
  */
 import { eq } from "drizzle-orm";
-import { createDb, schema, type SiteRef, type UptimeRow } from "@soc/db";
+import { createDb, NotFoundError, schema, type SiteRef, type UptimeRow } from "@soc/db";
 import { DnsError, safeFetch, UnsafeTargetError } from "@soc/net";
 import { newId } from "@soc/shared";
 import { jobsConfig, type Env, type JobsConfig } from "../env.ts";
@@ -165,9 +165,16 @@ export async function checkUptime(
       });
     }
     if (prev?.status === result.status) continue;
-    changed += 1;
-    await record(env, site, prev, now, result);
-    if (prev) await tell(env, config, site, prev, result, now);
+    try {
+      await record(env, site, prev, now, result);
+      changed += 1;
+      if (prev) await tell(env, config, site, prev, result, now);
+    } catch (err) {
+      // One customer's site must never stop the others' from being checked.
+      // The list is up to an hour old, so a site may have been deleted since.
+      if (!(err instanceof NotFoundError))
+        console.error("uptime record failed", err instanceof Error ? err.name : "unknown");
+    }
   }
   return { checked: batch.length, changed };
 }

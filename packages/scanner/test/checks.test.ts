@@ -13,6 +13,7 @@ import {
   score,
   securityHeaders,
   versionDisclosure,
+  missingPages,
 } from "../src/index.ts";
 
 const ids = (f: { id: string }[]) => f.map((x) => x.id);
@@ -174,4 +175,12 @@ describe("robots.txt", () => {
     // Rules before any user-agent line belong to no group.
     expect(parseRobots("Disallow: /\nCrawl-delay: 5")).toEqual([]);
   });
+});
+
+test("only a 200 for a made-up page is worth mentioning, and it costs no points", () => {
+  expect(missingPages(404)).toEqual([]);
+  expect(missingPages(null)).toEqual([]);
+  const found = missingPages(200);
+  expect(found).toMatchObject([{ id: "soft-404", severity: "info" }]);
+  expect(score(found)).toBe(100);
 });

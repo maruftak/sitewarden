@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { EventSource } from "@soc/detections";
 import { signatureHits } from "@soc/detections";
-import { eventBatchSchema, INGEST_LIMITS, PUBLIC_KEY_RE } from "@soc/shared";
+import { eventBatchSchema, INGEST_LIMITS, isOwnScan, PUBLIC_KEY_RE } from "@soc/shared";
 import { fail, type IngestEnv } from "../context.ts";
 import { parseJson, readCapped } from "../lib/body.ts";
 import { ingestConfig } from "../config.ts";
@@ -77,8 +77,12 @@ export const eventRoutes = new Hono<IngestEnv>().post("/", async (c) => {
     const bot = await settleBotClass(classifyEvent(e), ua, e.ip, check);
     const visitor = e.type === "pageview" ? await visitorHash(salt, site.siteId, e.ip, ua) : "";
     const fields = eventFields(site.domainAscii, e, source, { bot, visitorHash: visitor });
-    // Page views relayed from the snippet are client-reported: counted, never detected on.
-    if (e.type !== "pageview") {
+    // Page views relayed from the snippet are client-reported: counted, never
+    // detected on. Neither is our own weekly scan looking for exposed files.
+    if (
+      e.type !== "pageview" &&
+      !(await isOwnScan(config.encryptionKey, site.siteId, e.query, now))
+    ) {
       const de = toDetectionEvent(e, source, bot, eventTime(e.ts, sentAt, now));
       chars += (de.path?.length ?? 0) + (de.query?.length ?? 0);
       // Login and admin events wait for the monitor, which knows Tor's exits.
