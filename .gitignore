@@ -12,3 +12,6 @@ coverage/
 # Astro generated types
 .astro/
 .lighthouseci/
+
+# pnpm demo
+.demo/

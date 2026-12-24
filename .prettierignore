@@ -12,3 +12,4 @@ e2e/screens/
 .lighthouseci/
 # Built from packages/edge-connector (pnpm --filter @soc/connectors build)
 connectors/cloudflare/worker.js
+.demo/

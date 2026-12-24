@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build": "turbo run build",
+    "demo": "node --experimental-strip-types --no-warnings scripts/demo.ts",
     "lint": "turbo run lint && eslint scripts",
     "typecheck": "turbo run typecheck && tsc -p tsconfig.scripts.json",
     "test": "turbo run test && vitest run --root scripts",
