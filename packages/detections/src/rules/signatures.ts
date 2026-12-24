@@ -280,7 +280,7 @@ export function loginOutcome(
 }
 
 /** Admin paths for WEB-008, matched on the decoded path. */
-export function adminPath(e: DetectionEvent): string | null {
+export function adminPath(e: Pick<DetectionEvent, "path">): string | null {
   const p = normalize(e.path ?? "/").replace(/\/+$/, "") || "/";
   return ADMIN_PATHS.find((a) => p === a || p.startsWith(`${a}/`)) ?? null;
 }

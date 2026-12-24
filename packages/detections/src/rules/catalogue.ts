@@ -21,8 +21,8 @@ export const RULES: readonly RuleMeta[] = [
       expert: "{{count}} failed logins for {{account}} in {{window}}, from {{ips}} address(es).",
     },
     fixes: [
-      "Turn on two-factor sign-in for this account",
-      "Block the source address",
+      "Turn on two-factor sign-in",
+      "Block this address",
       "Add a login rate limit or CAPTCHA",
     ],
     params: { count: 10, windowMinutes: 10 },
@@ -178,8 +178,7 @@ export const RULES: readonly RuleMeta[] = [
       expert: "Role change to {{role}} for {{account}} from {{ip}}.",
     },
     fixes: [
-      "Confirm who made the change",
-      "If unexpected, remove the role and reset that account's password",
+      "Check who gave the account admin rights. If it wasn't one of you, take them away and reset its password",
     ],
     params: {},
   }),
@@ -339,7 +338,7 @@ export const RULES: readonly RuleMeta[] = [
       expert: "{{distinct}} different admin paths tried from {{ip}} in {{window}}.",
     },
     fixes: [
-      "Make sure admin accounts use two-factor sign-in",
+      "Turn on two-factor sign-in for all admin accounts",
       "Consider restricting admin pages to your own network",
     ],
     params: { distinct: 5, windowMinutes: 5 },
@@ -537,12 +536,11 @@ export const RULES: readonly RuleMeta[] = [
     owasp: ["A08:2021"],
     explain: {
       simple:
-        "A plugin or theme was installed or switched on. Attackers do this to hide a back door.",
+        "A plugin or theme was installed, changed or switched on or off. Attackers do this to leave themselves a way back in.",
       expert: "{{reason}} by {{account}} from {{ip}}.",
     },
     fixes: [
-      "Confirm someone on your team made this change",
-      "If not, remove it and change admin passwords",
+      "Check the plugin or theme that changed. If it wasn't one of you, remove it and change every admin password",
     ],
     params: {},
   }),

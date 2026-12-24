@@ -44,11 +44,12 @@ interface IncidentRow {
   title: string;
   severity: string;
   techniques: string;
+  event_count: number;
   summary_simple: string;
 }
 async function incidents(site: TestSite) {
   const { results } = await env.DB.prepare(
-    "SELECT title, severity, techniques, summary_simple FROM incidents WHERE site_id = ? ORDER BY first_seen",
+    "SELECT title, severity, techniques, summary_simple, event_count FROM incidents WHERE site_id = ? ORDER BY first_seen",
   )
     .bind(site.siteId)
     .all<IncidentRow>();
@@ -226,7 +227,11 @@ describe("nothing missed", () => {
     );
     await flush(site);
     const [guessing] = await incidents(site);
-    expect(guessing).toMatchObject({ severity: "high", techniques: ["AUTH-010"] });
+    expect(guessing).toMatchObject({
+      severity: "high",
+      techniques: ["AUTH-010"],
+      event_count: 25,
+    });
 
     await signedEvents(site, { events: [request({ ...login, status: 302 })] }, { source: "edge" });
     await flush(site);
@@ -234,6 +239,8 @@ describe("nothing missed", () => {
     expect(worked?.severity).toBe("critical");
     expect(worked?.techniques).toContain("AUTH-004");
     expect(worked?.summary_simple).toContain("It may have worked");
+    // The login that worked is one request seen two ways, so one more attempt.
+    expect(worked?.event_count).toBe(26);
 
     const { results } = await env.DB.prepare(
       "SELECT type, count(*) AS n FROM security_events WHERE site_id = ? AND type LIKE 'auth.%' GROUP BY type ORDER BY type",

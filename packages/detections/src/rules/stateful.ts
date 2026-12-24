@@ -8,7 +8,7 @@ import { isVisitorAddress } from "@soc/shared";
 import { countryDistanceKm } from "../data/geo.ts";
 import { RULE_BY_ID } from "./catalogue.ts";
 import { adminPath, isLoginAttempt } from "./signatures.ts";
-import type { DetectionEvent, Match, RuleSettings, Severity } from "./types.ts";
+import type { DetectionEvent, Match, Ongoing, RuleSettings, Severity } from "./types.ts";
 
 interface Entry {
   ts: number;
@@ -351,8 +351,9 @@ export class StatefulDetector {
     return false;
   }
 
-  async process(e: DetectionEvent): Promise<Match[]> {
+  async process(e: DetectionEvent): Promise<{ matches: Match[]; ongoing: Ongoing[] }> {
     const matches: Match[] = [];
+    const ongoing: Ongoing[] = [];
     // Behind a proxy we don't know, a whole website's visitors share one address.
     const oneVisitor = isVisitorAddress(e.ip);
     for (const t of THRESHOLDS) {
@@ -366,19 +367,25 @@ export class StatefulDetector {
         { ts: e.ts, ...t.entry(e, windowMs) },
         windowMs,
       );
-      if (!t.fires(list, p) || this.quiet(t.id, key, e.ts, windowMs)) continue;
-      matches.push({
+      if (!t.fires(list, p)) continue;
+      const found = {
         ruleId: t.id,
-        severity: this.severity(t.id),
         attackerKey: t.attacker(e, list),
-        possibleSuccess: false,
         facts: t.facts(e, list, p),
-      });
+      };
+      if (this.quiet(t.id, key, e.ts, windowMs)) ongoing.push(found);
+      else
+        matches.push({
+          ...found,
+          severity: this.severity(t.id),
+          possibleSuccess: false,
+          attempts: sum(list),
+        });
     }
     matches.push(...(await this.sequences(e, oneVisitor)));
     const anomaly = this.trackHour(e);
     if (anomaly) matches.push(anomaly);
-    return matches;
+    return { matches, ongoing };
   }
 
   private async sequences(e: DetectionEvent, oneVisitor: boolean): Promise<Match[]> {
@@ -397,6 +404,7 @@ export class StatefulDetector {
           attackerKey: e.ip,
           possibleSuccess: true,
           facts: { account: account(e), ip: e.ip, failures, window: minutes(failWindow) },
+          attempts: failures + 1,
         });
       }
     }

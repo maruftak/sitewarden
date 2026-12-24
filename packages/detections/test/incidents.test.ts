@@ -132,6 +132,39 @@ describe("describeIncident", () => {
     expect(d).toMatchObject({ riskScore: 100, severity: "critical" });
   });
 
+  test("after a break-in the first steps close the door, whatever else happened", () => {
+    const d = describeIncident(
+      snap({
+        rules: { "AUTH-001": 1, "AUTH-004": 1, "AUTH-009": 1, "ADMIN-001": 2 },
+        severities: {
+          "AUTH-001": "high",
+          "AUTH-004": "critical",
+          "AUTH-009": "high",
+          "ADMIN-001": "medium",
+        },
+        possibleSuccess: true,
+      }),
+    );
+    expect(d.actions).toEqual([
+      "Reset this account's password now",
+      "Sign the account out everywhere",
+      "Turn on two-factor sign-in",
+      expect.stringContaining("admin rights"),
+      expect.stringContaining("plugin or theme"),
+    ]);
+  });
+
+  test("the same advice isn't given twice in other words", () => {
+    const d = describeIncident(
+      snap({
+        rules: { "AUTH-001": 1, "AUTH-010": 1, "WEB-009": 1 },
+        severities: { "AUTH-001": "high", "AUTH-010": "high", "WEB-009": "medium" },
+      }),
+    );
+    expect(d.actions.filter((a) => a.startsWith("Turn on two-factor"))).toHaveLength(1);
+    expect(d.actions.filter((a) => a === "Block this address")).toHaveLength(1);
+  });
+
   test("site-wide and account-keyed titles", () => {
     const site = describeIncident(
       snap({

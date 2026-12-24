@@ -64,12 +64,20 @@ export interface Match {
   possibleSuccess: boolean;
   /** Numbers for the explanation templates. */
   facts: Record<string, string | number>;
+  /** Threshold rules: how many attempts it took, this one included. */
+  attempts?: number;
   /**
    * Set when a 200 answer is the only evidence that it worked: the severity
    * to use instead on sites that answer 200 to every address.
    */
   statusOnly?: Severity;
 }
+
+/**
+ * An attack that goes on after its rule has fired. No new alert, but the
+ * incident keeps count: "14 attempts", not "1".
+ */
+export type Ongoing = Pick<Match, "ruleId" | "attackerKey" | "facts">;
 
 export interface RuleSetting {
   enabled: boolean;

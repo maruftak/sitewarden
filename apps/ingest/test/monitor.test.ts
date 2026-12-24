@@ -109,7 +109,9 @@ describe("signed batch -> detection -> incidents", () => {
     expect(JSON.parse(sqli?.techniques ?? "[]")).toEqual(["WEB-009", "WEB-001"]);
     expect(sqli?.title).toContain("SQL injection attempt from 198.51.100.66");
     expect(sqli?.status).toBe("open");
-    expect(incidents[1]?.title).toContain("Brute force on one account");
+    // One request that two rules matched is one attempt; twelve guesses are twelve.
+    expect(sqli?.title).toMatch(/— 1 attempt$/);
+    expect(incidents[1]?.title).toMatch(/^Brute force on one account .* — 12 attempts$/);
 
     const events = await rows<{
       type: string;

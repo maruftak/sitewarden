@@ -87,19 +87,37 @@ export function networkLabel(s: Pick<IncidentSnapshot, "tor" | "hosting" | "asn"
   return s.asn ? `AS${s.asn}` : "unknown network";
 }
 
+const bySeverity = (s: IncidentSnapshot, a: string, b: string) =>
+  SEVERITY_ORDER[s.severities[b] ?? "low"] - SEVERITY_ORDER[s.severities[a] ?? "low"];
+const byStage = (a: string, b: string) =>
+  STAGE_ORDER[RULE_BY_ID.get(b)?.stage ?? "attempt"] -
+  STAGE_ORDER[RULE_BY_ID.get(a)?.stage ?? "attempt"];
+
 /** The rule that best describes the incident: most severe, then furthest along the kill chain. */
 export function primaryRule(s: IncidentSnapshot): string {
   return (
-    Object.keys(s.rules).sort((a, b) => {
-      const sev =
-        SEVERITY_ORDER[s.severities[b] ?? "low"] - SEVERITY_ORDER[s.severities[a] ?? "low"];
-      if (sev) return sev;
-      const stage =
-        STAGE_ORDER[RULE_BY_ID.get(b)?.stage ?? "attempt"] -
-        STAGE_ORDER[RULE_BY_ID.get(a)?.stage ?? "attempt"];
-      return stage || a.localeCompare(b);
-    })[0] ?? ""
+    Object.keys(s.rules).sort(
+      (a, b) => bySeverity(s, a, b) || byStage(a, b) || a.localeCompare(b),
+    )[0] ?? ""
   );
+}
+
+const MAX_ACTIONS = 5;
+
+/**
+ * What to do, most urgent first: the steps for what the title names, then for
+ * anything else that may have got in, then for what was only tried.
+ */
+function actionsFor(s: IncidentSnapshot, primary: string): string[] {
+  const rules = Object.keys(s.rules)
+    .filter((id) => id !== primary)
+    .sort((a, b) => byStage(a, b) || bySeverity(s, a, b) || a.localeCompare(b));
+  const out: string[] = [];
+  for (const step of [primary, ...rules].flatMap((id) => RULE_BY_ID.get(id)?.fixes ?? [])) {
+    // "Turn on two-factor" and "Turn on two-factor for all admins" are one job.
+    if (!out.some((x) => x.startsWith(step) || step.startsWith(x))) out.push(step);
+  }
+  return out.slice(0, MAX_ACTIONS);
 }
 
 export interface IncidentText {
@@ -149,16 +167,12 @@ export function describeIncident(s: IncidentSnapshot): IncidentText {
     })
     .join(" ");
 
-  const actions = [
-    ...new Set([...techniques].reverse().flatMap((t) => RULE_BY_ID.get(t)?.fixes ?? [])),
-  ].slice(0, 5);
-
   const score = riskScore(s);
   return {
     title: title.slice(0, 200),
     summarySimple: simple,
     summaryExpert: expert.slice(0, 2000),
-    actions,
+    actions: actionsFor(s, primary),
     techniques,
     riskScore: score,
     severity: severityForScore(score),

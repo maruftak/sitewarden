@@ -19,6 +19,7 @@ import {
   type ListEntry,
   type LoginHistory,
   type Match,
+  type Ongoing,
   type RuleSettings,
   type Severity,
   type SignatureHit,
@@ -141,10 +142,13 @@ export class SiteMonitor extends DurableObject<Env> {
       e.tor = tor.has(e.ip);
       if (matchesAny({ ip: e.ip, asn: e.asn, country: e.country, ua: e.ua }, this.allow, e.ts))
         continue;
-      await this.judge(e, hits, seen);
+      // Several rules can match one event, and a login on the page is judged
+      // twice: as a request and as a login. It's still one attempt.
+      const counted = new Set<OpenIncident>();
+      await this.judge(e, hits, seen, counted);
       await this.noteRealLogin(e);
       const login = this.realLoginsRecent(e.ts) ? null : loginFromTraffic(e);
-      if (login) await this.judge(login, undefined, seen);
+      if (login) await this.judge(login, undefined, seen, counted);
     }
     await this.saveHourly();
     if (this.pending.length || [...this.incidents.values()].some((i) => i.dirty)) {
@@ -161,17 +165,20 @@ export class SiteMonitor extends DurableObject<Env> {
     e: DetectionEvent,
     hits: SignatureHit[] | undefined,
     seen: { matches: number; stored: number },
+    counted: Set<OpenIncident>,
   ): Promise<void> {
     const enabled = (id: string) => this.settings.get(id)?.enabled ?? true;
+    const { matches, ongoing } = await (this.detector as StatefulDetector).process(e);
     const found: Match[] = [
       ...(hits ?? signatureHits(e))
         .filter((h) => enabled(h.ruleId))
         .map((h) => this.weigh({ ...h, attackerKey: e.ip })),
-      ...(await (this.detector as StatefulDetector).process(e)),
+      ...matches,
     ];
     seen.matches += found.length;
     let incidentId: string | null = null;
-    for (const m of found) incidentId = this.correlate(m, e);
+    for (const m of found) incidentId = this.correlate(m, e, counted);
+    for (const o of ongoing) this.goesOn(o, e, counted);
     if ((found.length > 0 || isAccountEvent(e)) && this.keep(e.ts)) {
       this.pending.push(this.row(e, found, incidentId));
       seen.stored += 1;
@@ -579,24 +586,11 @@ export class SiteMonitor extends DurableObject<Env> {
     }));
   }
 
-  private correlate(m: Match, e: DetectionEvent): string {
-    const existing = this.incidents.get(m.attackerKey);
-    const inc =
-      existing && e.ts - existing.lastSeen <= INCIDENT_IDLE_MS
-        ? existing
-        : this.newIncident(m.attackerKey, e);
+  /** Counts an event towards an incident, once. */
+  private count(inc: OpenIncident, e: DetectionEvent, counted: Set<OpenIncident>): void {
     const s = inc.snapshot;
-    s.rules[m.ruleId] = (s.rules[m.ruleId] ?? 0) + 1;
-    const prev = s.severities[m.ruleId];
-    if (!prev || SEVERITY_RANK[m.severity] > SEVERITY_RANK[prev])
-      s.severities[m.ruleId] = m.severity;
-    s.facts[m.ruleId] = m.facts;
-    s.eventCount += e.count;
-    s.possibleSuccess ||= m.possibleSuccess;
-    s.targetsLoginOrAdmin ||= targetsLoginOrAdmin(e);
-    s.tor ||= e.tor;
-    s.hosting ||= e.hosting;
-    s.searchEngine ||= e.bot === "search_engine";
+    if (!counted.has(inc)) s.eventCount += e.count;
+    counted.add(inc);
     if (
       e.identifierHash &&
       !s.accountsSeen.includes(e.identifierHash.slice(0, 12)) &&
@@ -611,6 +605,36 @@ export class SiteMonitor extends DurableObject<Env> {
     inc.firstSeen = Math.min(inc.firstSeen, e.ts);
     inc.lastSeen = Math.max(inc.lastSeen, e.ts);
     inc.dirty = true;
+  }
+
+  /** An attack whose rule already fired: no news, but the incident keeps count. */
+  private goesOn(o: Ongoing, e: DetectionEvent, counted: Set<OpenIncident>): void {
+    const inc = this.incidents.get(o.attackerKey);
+    if (!inc || e.ts - inc.lastSeen > INCIDENT_IDLE_MS) return;
+    inc.snapshot.facts[o.ruleId] = o.facts;
+    this.count(inc, e, counted);
+  }
+
+  private correlate(m: Match, e: DetectionEvent, counted: Set<OpenIncident>): string {
+    const existing = this.incidents.get(m.attackerKey);
+    const inc =
+      existing && e.ts - existing.lastSeen <= INCIDENT_IDLE_MS
+        ? existing
+        : this.newIncident(m.attackerKey, e);
+    const s = inc.snapshot;
+    s.rules[m.ruleId] = (s.rules[m.ruleId] ?? 0) + 1;
+    const prev = s.severities[m.ruleId];
+    if (!prev || SEVERITY_RANK[m.severity] > SEVERITY_RANK[prev])
+      s.severities[m.ruleId] = m.severity;
+    s.facts[m.ruleId] = m.facts;
+    this.count(inc, e, counted);
+    // A threshold is reached by attempts that raised no alarm one by one.
+    s.eventCount = Math.max(s.eventCount, m.attempts ?? 0);
+    s.possibleSuccess ||= m.possibleSuccess;
+    s.targetsLoginOrAdmin ||= targetsLoginOrAdmin(e);
+    s.tor ||= e.tor;
+    s.hosting ||= e.hosting;
+    s.searchEngine ||= e.bot === "search_engine";
     this.incidents.set(m.attackerKey, inc);
     return inc.id;
   }

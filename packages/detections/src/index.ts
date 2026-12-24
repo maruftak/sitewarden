@@ -22,6 +22,7 @@ export type {
   DetectionEvent,
   EventSource,
   Match,
+  Ongoing,
   RuleMeta,
   RuleSetting,
   RuleSettings,
