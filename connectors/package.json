@@ -1,0 +1,24 @@
+{
+  "name": "@soc/connectors",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "node --experimental-transform-types --no-warnings build.ts",
+    "lint": "eslint src test build.ts",
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@soc/edge-connector": "workspace:*",
+    "@soc/sdk-node": "workspace:*",
+    "@soc/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "wrangler": "4.145.0"
+  }
+}

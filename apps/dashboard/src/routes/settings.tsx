@@ -81,7 +81,7 @@ const TARGET: Record<
     key: "url",
     label: "Your HTTPS endpoint",
     placeholder: "https://example.com/hooks/security",
-    hint: "We POST JSON signed with an X-Soc-Signature header. You get the signing secret after this step.",
+    hint: "We POST JSON signed with an X-SiteWarden-Signature header. You get the signing secret after this step.",
     inputMode: "url",
   },
 };
@@ -430,9 +430,9 @@ function AddChannel({ orgId, telegram }: { orgId: string; telegram: boolean }) {
           </Banner>
           <CopyField label="Webhook signing secret" value={secret} secret />
           <p className="text-sm text-ink-soft">
-            Each request has <code className="font-mono">X-Soc-Signature: t=…,v1=…</code>. Compute
-            HMAC-SHA256 of <code className="font-mono">t + "." + body</code> with this secret and
-            compare it to v1. The first request carries your 6-digit code.
+            Each request has <code className="font-mono">X-SiteWarden-Signature: t=…,v1=…</code>.
+            Compute HMAC-SHA256 of <code className="font-mono">t + "." + body</code> with this
+            secret and compare it to v1. The first request carries your 6-digit code.
           </p>
         </div>
       ) : null}

@@ -121,6 +121,15 @@ export interface LiveRow {
   rules: string;
 }
 
+export interface SourceSeen {
+  source: string;
+  ts: number;
+}
+
+/** The most recent of a site's connections, or null when nothing has arrived. */
+export const latest = (seen: readonly SourceSeen[]): number | null =>
+  seen.length ? Math.max(...seen.map((s) => s.ts)) : null;
+
 /** Read side used by the dashboard API. Implemented by Analytics Engine and the dev mirror. */
 export interface TrafficStore {
   summary(siteId: string, from: number, to: number): Promise<TrafficSummary>;
@@ -134,5 +143,6 @@ export interface TrafficStore {
     limit: number,
   ): Promise<TopRow[]>;
   live(siteId: string, limit: number): Promise<LiveRow[]>;
-  lastEventAt(siteId: string): Promise<number | null>;
+  /** When each connection (snippet, edge, sdk, wordpress, logs) was last heard from. */
+  lastSeen(siteId: string): Promise<SourceSeen[]>;
 }

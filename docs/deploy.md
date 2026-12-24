@@ -7,12 +7,12 @@ Everything runs on Cloudflare's free plan. Staging deploys after CI passes on `m
 Run from `apps/api` with `--env staging`, then again for `production`. Keep data in the EU (SPEC §12).
 
 ```sh
-pnpm exec wrangler d1 create soc-db-staging --jurisdiction eu   # → database_id
+pnpm exec wrangler d1 create sitewarden-db-staging --jurisdiction eu   # → database_id
 pnpm exec wrangler kv namespace create INTEL --env staging      # → id
 pnpm exec wrangler kv namespace create SALTS --env staging      # → id
 ```
 
-Put the ids in place of the `REPLACE_WITH_*` values in `apps/{api,ingest,jobs}/wrangler.jsonc`. Create two Pages projects per environment: `soc-dashboard-staging` (app.staging.<domain>) and `soc-site-staging` (staging.<domain>). Add custom domains, then routes for the Workers: `app.<domain>/api/*` → soc-api, `in.<domain>/*` → soc-ingest.
+Put the ids in place of the `REPLACE_WITH_*` values in `apps/{api,ingest,jobs}/wrangler.jsonc`. Create two Pages projects per environment: `sitewarden-dashboard-staging` (app.staging.<domain>) and `sitewarden-site-staging` (staging.<domain>). Add custom domains, then routes for the Workers: `app.<domain>/api/*` → sitewarden-api, `in.<domain>/*` → sitewarden-ingest.
 
 ## 2. Secrets (per Worker, per environment)
 

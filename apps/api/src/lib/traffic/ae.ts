@@ -71,7 +71,7 @@ export const sql = {
   live: (ds: string, siteId: string, limit: number) =>
     `SELECT toUnixTimestamp(timestamp) AS ts, ${c("source")} AS source, ${c("kind")} AS kind, ${c("path")} AS path, ${c("country")} AS country, ${c("asn")} AS asn, ${c("bot")} AS bot, ${c("botName")} AS botName, ${c("device")} AS device, ${c("method")} AS method, ${c("status")} AS status, ${c("rules")} AS rules FROM ${ds} WHERE index1 = ${site(siteId)} AND timestamp > NOW() - INTERVAL '1' DAY ORDER BY timestamp DESC LIMIT ${int(limit, "limit")}`,
   last: (ds: string, siteId: string) =>
-    `SELECT toUnixTimestamp(max(timestamp)) AS ts FROM ${ds} WHERE index1 = ${site(siteId)} AND timestamp > NOW() - INTERVAL '90' DAY`,
+    `SELECT ${c("source")} AS source, toUnixTimestamp(max(timestamp)) AS ts FROM ${ds} WHERE index1 = ${site(siteId)} AND timestamp > NOW() - INTERVAL '90' DAY GROUP BY source`,
 };
 
 type Row = Record<string, unknown>;
@@ -175,10 +175,11 @@ export function aeStore(dataset: string, query: QueryFn): TrafficStore {
         rules: str(r.rules),
       }));
     },
-    async lastEventAt(siteId) {
-      const [row] = await query(sql.last(dataset, siteId), TTL.live);
-      const ts = num(row?.ts);
-      return ts > 0 ? ts * 1000 : null;
+    async lastSeen(siteId) {
+      const rows = await query(sql.last(dataset, siteId), TTL.live);
+      return rows
+        .map((r) => ({ source: str(r.source), ts: num(r.ts) * 1000 }))
+        .filter((r) => r.ts > 0);
     },
   };
 }

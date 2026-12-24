@@ -22,5 +22,7 @@ describe("connection codes", () => {
       expect(connectionCode(v.connection)).toBe(v.code);
     }
     for (const v of vectors.invalid) expect(readConnectionCode(v.code), v.why).toBeNull();
+    const { code, connection, why } = vectors.tokenIgnored;
+    expect(readConnectionCode(code), why).toEqual(connection);
   });
 });

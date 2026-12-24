@@ -20,6 +20,11 @@ export function header(req: RequestLike, name: string): string | undefined {
   return Array.isArray(v) ? v.join(",") : v;
 }
 
+/** Vercel sets its country header itself, on every request. Elsewhere anyone could send it. */
+const onVercel = () =>
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+    ?.VERCEL === "1";
+
 function visitorOf(req: RequestLike): Visitor {
   if (req.ips?.length && req.ip) return { ip: req.ip.slice(0, 64), viaCloudflare: false };
   // Fetch-style requests (Next.js middleware) have no socket: the platform's
@@ -37,24 +42,34 @@ function visitorOf(req: RequestLike): Visitor {
  */
 export const clientIp = (req: RequestLike): string => visitorOf(req).ip;
 
+/** Path and query as sent. Split by hand: new URL() would tidy away the "../" an attacker sent. */
+export function splitUrl(req: RequestLike): { path: string; query: string } {
+  const raw = req.originalUrl ?? req.url ?? "/";
+  const full = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i.exec(raw)?.[0].length ?? 0;
+  const rest = raw.slice(full);
+  const cut = rest.search(/[?#]/);
+  return {
+    path: (cut < 0 ? rest : rest.slice(0, cut)) || "/",
+    query: cut >= 0 && rest[cut] === "?" ? (rest.slice(cut + 1).split("#", 1)[0] ?? "") : "",
+  };
+}
+
 /** Request fields every event shares. The query string is redacted before it leaves. */
 export function describeRequest(
   req: RequestLike,
   ipOf?: (req: RequestLike) => string,
 ): Pick<ServerEvent, "ip" | "method" | "path" | "query" | "ua" | "country"> {
-  const raw = req.originalUrl ?? req.url ?? "/";
-  // Split by hand: new URL() would tidy away the "../" an attacker sent.
-  const full = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i.exec(raw)?.[0].length ?? 0;
-  const rest = raw.slice(full);
-  const cut = rest.search(/[?#]/);
-  const path = cut < 0 ? rest : rest.slice(0, cut);
-  const query = cut >= 0 && rest[cut] === "?" ? rest.slice(cut + 1).split("#", 1)[0] : "";
+  const { path, query } = splitUrl(req);
   const from = visitorOf(req);
-  const country = from.viaCloudflare ? header(req, "cf-ipcountry") : undefined;
+  const country = from.viaCloudflare
+    ? header(req, "cf-ipcountry")
+    : onVercel()
+      ? header(req, "x-vercel-ip-country")
+      : undefined;
   return {
     ip: ipOf ? ipOf(req) : from.ip,
     method: (req.method ?? "GET").toUpperCase(),
-    path: truncateUtf8(path || "/", 2048),
+    path: truncateUtf8(path, 2048),
     query: query ? redactQuery(query) : undefined,
     ua: header(req, "user-agent")?.slice(0, 512),
     country:

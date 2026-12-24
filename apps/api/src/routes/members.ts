@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { and, asc, desc, eq, gt, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { schema, type Invitation } from "@soc/db";
-import { idSchema, newId, PRODUCT_SLUG, ROLES, type Role } from "@soc/shared";
+import { idSchema, newId, PRODUCT_NAME, ROLES, type Role } from "@soc/shared";
 import type { AppContext, AppEnv } from "../context.ts";
 import { audit } from "../lib/audit.ts";
 import { randomBytes, sha256Hex, toBase64Url } from "../lib/crypto.ts";
@@ -184,7 +184,7 @@ export const invitationRoutes = new Hono<AppEnv>()
     try {
       await sendMail(c.var.config, {
         to: email,
-        subject: `You're invited to a workspace on ${PRODUCT_SLUG}`,
+        subject: `You're invited to a workspace on ${PRODUCT_NAME}`,
         text: [
           `${c.var.session.user.email} invited you to join "${plainName(org?.name ?? "")}" as ${/^[aeiou]/.test(role) ? "an" : "a"} ${role}.`,
           "",

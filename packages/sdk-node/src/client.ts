@@ -86,6 +86,11 @@ export class IngestClient {
     this.signingKey = sha256Hex(this.connection.secretKey);
   }
 
+  /** Proves who runs the website (VERIFY_PATH). */
+  get verifyToken(): string | undefined {
+    return this.connection.verifyToken;
+  }
+
   /** The key used for signatures and identifier hashes (SHA-256 of the secret). */
   key(): Promise<string> {
     return this.signingKey;

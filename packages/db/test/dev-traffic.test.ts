@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { expect, test } from "vitest";
-import { newId, type TrafficFields } from "@soc/shared";
+import { latest, newId, type TrafficFields } from "@soc/shared";
 import { createDb } from "../src/index.ts";
 
 const base: TrafficFields = {
@@ -81,7 +81,7 @@ test("dev traffic store answers the TrafficStore contract for one site only", as
     ["request", 403, "WEB-001"],
     ["pageview", 0, ""],
   ]);
-  expect(await store.lastEventAt(site)).toBe(t0 + HOUR);
-  expect(await store.lastEventAt(newId())).toBeNull();
+  expect(latest(await store.lastSeen(site))).toBe(t0 + HOUR);
+  expect(latest(await store.lastSeen(newId()))).toBeNull();
   expect((await store.summary(site, t0 + 2 * HOUR, 100 * HOUR)).pageviews).toBe(0);
 });

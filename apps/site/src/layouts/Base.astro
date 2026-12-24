@@ -18,7 +18,7 @@ interface Props {
 }
 
 const { title, description, schema = [], crumbs = [], ogType = "website", noindex = false } = Astro.props;
-const site = Astro.site ?? new URL("https://soc-platform.pages.dev");
+const site = Astro.site ?? new URL("https://sitewarden.example");
 const path = Astro.url.pathname.replace(/\.html$/, "").replace(/\/index$/, "") || "/";
 const canonical = new URL(path, site).toString();
 const ogImage = new URL(`/og${path === "/" ? "/index" : path}.png`, site).toString();

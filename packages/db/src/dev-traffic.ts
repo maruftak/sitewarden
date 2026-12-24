@@ -156,12 +156,13 @@ export function createDevTraffic(db: DrizzleD1Database): DevTraffic {
       }));
     },
 
-    async lastEventAt(siteId) {
-      const [row] = await db
-        .select({ ts: max(t.ts) })
+    async lastSeen(siteId) {
+      const rows = await db
+        .select({ source: t.source, ts: max(t.ts) })
         .from(t)
-        .where(eq(t.siteId, siteId));
-      return row?.ts ?? null;
+        .where(eq(t.siteId, siteId))
+        .groupBy(t.source);
+      return rows.flatMap((r) => (r.ts === null ? [] : [{ source: r.source, ts: r.ts }]));
     },
   };
 }

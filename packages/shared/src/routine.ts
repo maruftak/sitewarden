@@ -25,7 +25,8 @@ function decodeSafe(s: string): string {
  */
 export function needsDetail(e: ServerEvent): boolean {
   if (e.type !== "request") return true;
-  if (e.status === undefined || e.status >= 400) return true;
+  // An unknown status (Next.js middleware runs before the page) says nothing either way.
+  if ((e.status ?? 200) >= 400) return true;
   if (!SAFE_METHODS.has((e.method ?? "GET").toUpperCase())) return true;
   const odd = (s: string | undefined) => {
     if (!s) return false;

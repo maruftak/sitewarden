@@ -66,7 +66,7 @@ describe("local dev mirror", () => {
     const site = await makeSite();
     await beacon(site);
     const store = createDb(env).devTraffic;
-    expect(await store.lastEventAt(site.siteId)).toBeNull();
+    expect(await store.lastSeen(site.siteId)).toEqual([]);
 
     const mirrored = testEnv({ DEV_TRAFFIC_MIRROR: "1" });
     await send(

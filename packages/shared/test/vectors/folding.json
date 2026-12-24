@@ -1,0 +1,191 @@
+{
+  "comment": "Shared by every connector language: which events are sent whole (detail) and which are folded into counts.",
+  "cases": [
+    {
+      "why": "an ordinary page",
+      "event": {
+        "type": "request",
+        "ts": 1,
+        "ip": "203.0.113.7",
+        "method": "GET",
+        "path": "/",
+        "status": 200
+      },
+      "detail": false
+    },
+    {
+      "why": "a search",
+      "event": {
+        "type": "request",
+        "ts": 1,
+        "ip": "203.0.113.7",
+        "method": "GET",
+        "path": "/search",
+        "status": 200,
+        "query": "q=pizza+near+me&page=2"
+      },
+      "detail": false
+    },
+    {
+      "why": "not found",
+      "event": {
+        "type": "request",
+        "ts": 1,
+        "ip": "203.0.113.7",
+        "method": "GET",
+        "path": "/",
+        "status": 404
+      },
+      "detail": true
+    },
+    {
+      "why": "a form",
+      "event": {
+        "type": "request",
+        "ts": 1,
+        "ip": "203.0.113.7",
+        "method": "POST",
+        "path": "/",
+        "status": 200
+      },
+      "detail": true
+    },
+    {
+      "why": "unknown outcome",
+      "event": {
+        "type": "request",
+        "ts": 1,
+        "ip": "203.0.113.7",
+        "method": "GET",
+        "path": "/"
+      },
+      "detail": false
+    },
+    {
+      "why": "quotes",
+      "event": {
+        "type": "request",
+        "ts": 1,
+        "ip": "203.0.113.7",
+        "method": "GET",
+        "path": "/",
+        "status": 200,
+        "query": "id=1' or 'a'='a"
+      },
+      "detail": true
+    },
+    {
+      "why": "encoded quotes",
+      "event": {
+        "type": "request",
+        "ts": 1,
+        "ip": "203.0.113.7",
+        "method": "GET",
+        "path": "/",
+        "status": 200,
+        "query": "id=1%27"
+      },
+      "detail": true
+    },
+    {
+      "why": "logic without quotes",
+      "event": {
+        "type": "request",
+        "ts": 1,
+        "ip": "203.0.113.7",
+        "method": "GET",
+        "path": "/",
+        "status": 200,
+        "query": "id=1+OR+1=1"
+      },
+      "detail": true
+    },
+    {
+      "why": "column counting",
+      "event": {
+        "type": "request",
+        "ts": 1,
+        "ip": "203.0.113.7",
+        "method": "GET",
+        "path": "/",
+        "status": 200,
+        "query": "id=1%20order%20by%207"
+      },
+      "detail": true
+    },
+    {
+      "why": "dots in the path",
+      "event": {
+        "type": "request",
+        "ts": 1,
+        "ip": "203.0.113.7",
+        "method": "GET",
+        "path": "/a/../b",
+        "status": 200
+      },
+      "detail": true
+    },
+    {
+      "why": "encoded dots",
+      "event": {
+        "type": "request",
+        "ts": 1,
+        "ip": "203.0.113.7",
+        "method": "GET",
+        "path": "/%2e%2e/etc",
+        "status": 200
+      },
+      "detail": true
+    },
+    {
+      "why": "a login",
+      "event": {
+        "type": "auth.login.failure",
+        "ts": 1,
+        "ip": "203.0.113.7",
+        "method": "GET",
+        "path": "/",
+        "status": 200
+      },
+      "detail": true
+    },
+    {
+      "why": "broken encoding",
+      "event": {
+        "type": "request",
+        "ts": 1,
+        "ip": "203.0.113.7",
+        "method": "GET",
+        "path": "/",
+        "status": 200,
+        "query": "bad=%E0%A4%A"
+      },
+      "detail": false
+    },
+    {
+      "why": "head request",
+      "event": {
+        "type": "request",
+        "ts": 1,
+        "ip": "203.0.113.7",
+        "method": "HEAD",
+        "path": "/",
+        "status": 200
+      },
+      "detail": false
+    },
+    {
+      "why": "words that look like logic",
+      "event": {
+        "type": "request",
+        "ts": 1,
+        "ip": "203.0.113.7",
+        "method": "GET",
+        "path": "/",
+        "status": 200,
+        "query": "q=salt+or+pepper"
+      },
+      "detail": false
+    }
+  ]
+}

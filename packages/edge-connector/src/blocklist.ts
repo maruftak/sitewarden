@@ -1,5 +1,6 @@
 import { matchesAny, type ListEntry, type ListSubject } from "@soc/detections";
-import { ingestBase, signedHeaders, type SendConfig } from "./send.ts";
+import type { SiteConnection } from "@soc/shared";
+import { signedHeaders } from "./send.ts";
 
 /** How often each isolate asks for the site's lists. */
 export const REFRESH_MS = 60_000;
@@ -26,10 +27,10 @@ export function resetLists(): void {
 }
 
 /** The site's allow and block lists, signed like event uploads. Null when unavailable. */
-export async function fetchLists(cfg: SendConfig): Promise<Lists | null> {
+export async function fetchLists(site: SiteConnection): Promise<Lists | null> {
   try {
-    const res = await fetch(`${ingestBase(cfg)}/v1/blocklist`, {
-      headers: await signedHeaders(cfg, ""),
+    const res = await fetch(`${site.endpoint}/v1/blocklist`, {
+      headers: await signedHeaders(site, ""),
       signal: AbortSignal.timeout(5_000),
     });
     if (!res.ok) return null;
@@ -55,21 +56,21 @@ export async function fetchLists(cfg: SendConfig): Promise<Lists | null> {
 
 /** Kept in this Cloudflare location for a day, for isolates that start later. */
 const SHARED_S = 86_400;
-const sharedUrl = (cfg: SendConfig) => `https://sitewarden.internal/lists/${cfg.siteKey}`;
+const sharedUrl = (site: SiteConnection) => `https://sitewarden.internal/lists/${site.siteKey}`;
 
-async function sharedLists(cfg: SendConfig): Promise<Lists | null> {
+async function sharedLists(site: SiteConnection): Promise<Lists | null> {
   try {
-    const hit = await caches.default.match(sharedUrl(cfg));
+    const hit = await caches.default.match(sharedUrl(site));
     return hit ? ((await hit.json()) as Lists) : null;
   } catch {
     return null;
   }
 }
 
-async function shareLists(cfg: SendConfig, fresh: Lists): Promise<void> {
+async function shareLists(site: SiteConnection, fresh: Lists): Promise<void> {
   try {
     await caches.default.put(
-      sharedUrl(cfg),
+      sharedUrl(site),
       Response.json(fresh, { headers: { "cache-control": `max-age=${SHARED_S}` } }),
     );
   } catch {
@@ -85,22 +86,22 @@ async function shareLists(cfg: SendConfig, fresh: Lists): Promise<void> {
  * (fail open). Allow entries win over blocks.
  */
 export async function shouldBlock(
-  cfg: SendConfig,
+  site: SiteConnection,
   ctx: ExecutionContext,
   subject: ListSubject,
   now = Date.now(),
 ): Promise<boolean> {
   if (!lists && !looked) {
     looked = true;
-    lists = await sharedLists(cfg);
+    lists = await sharedLists(site);
   }
   if (now - fetchedAt >= REFRESH_MS && !refreshing) {
     fetchedAt = now;
-    refreshing = fetchLists(cfg)
+    refreshing = fetchLists(site)
       .then(async (fresh) => {
         if (!fresh) return;
         lists = fresh;
-        await shareLists(cfg, fresh);
+        await shareLists(site, fresh);
       })
       .finally(() => {
         refreshing = null;

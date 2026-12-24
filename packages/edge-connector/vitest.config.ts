@@ -1,5 +1,7 @@
 import { cloudflareTest } from "@cloudflare/vitest-pool-workers";
 import { defineConfig } from "vitest/config";
+import { connectionCode } from "../shared/src/connection-code.ts";
+import { TEST_SITE } from "./test/site.ts";
 
 export default defineConfig({
   plugins: [
@@ -7,9 +9,7 @@ export default defineConfig({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
         bindings: {
-          INGEST_URL: "https://in.test",
-          SITE_KEY: `pk_live_${"cd".repeat(12)}`,
-          SECRET_KEY: "sk_live_edge-test-secret",
+          SITEWARDEN_CODE: connectionCode(TEST_SITE),
         },
       },
     }),

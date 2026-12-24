@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { createDb, schema, type ReverifyCandidate } from "@soc/db";
-import { verifyDomain } from "@soc/net";
+import { VERIFY_METHODS, verifyAnyWay, verifyDomain } from "@soc/net";
 import { FREE_TIER, newId } from "@soc/shared";
 import { jobsConfig, type Env } from "../env.ts";
 import { tellWorkspace } from "../lib/notify.ts";
@@ -11,10 +11,11 @@ export const TRANSIENT_RETRY_MS = 6 * 3_600_000;
 /** Failures in a row before verification is withdrawn; one blip should not stop scans. */
 export const MAX_VERIFY_FAILURES = 2;
 /**
- * Each site costs up to ~5 subrequests (DoH A + AAAA + fetch + redirects) and
- * 2 D1 queries, so 8 per run stays inside the free per-invocation caps.
+ * Each site costs up to ~5 subrequests (DoH A + AAAA + fetch + redirects), and
+ * as many again for the two other ways when the first no longer works. Four
+ * per run stay inside the free cap even if all of them moved: 672 a week.
  */
-export const REVERIFY_BATCH = Math.floor(FREE_TIER.subrequestsPerInvocation / 6);
+export const REVERIFY_BATCH = Math.floor(FREE_TIER.subrequestsPerInvocation / 12);
 
 export interface ReverifySummary {
   checked: number;
@@ -62,12 +63,23 @@ export async function reverifySites(env: Env, now = Date.now()): Promise<Reverif
     summary.checked += 1;
     const scope = db.forOrg(site.orgId);
     const where = eq(schema.sites.id, site.siteId);
-    const result = await verifyDomain(site.domainAscii, site.verifyToken, site.verifyMethod, {
-      dohUrl: env.DOH_URL,
-    });
-    if (result.ok) {
+    const opts = { dohUrl: env.DOH_URL };
+    const { domainAscii, verifyToken, verifyMethod } = site;
+    const result = await verifyDomain(domainAscii, verifyToken, verifyMethod, opts);
+    // Perhaps they changed how they prove it: a connector instead of a DNS record, say.
+    const others = VERIFY_METHODS.filter((m) => m !== verifyMethod);
+    const other =
+      result.ok || result.transient
+        ? null
+        : await verifyAnyWay(domainAscii, verifyToken, opts, others);
+    if (result.ok || other?.ok) {
       summary.passed += 1;
-      await scope.update(schema.sites, { verifyCheckedAt: now, verifyFailures: 0 }, where);
+      const verified = { verifyCheckedAt: now, verifyFailures: 0 };
+      await scope.update(
+        schema.sites,
+        other?.method ? { ...verified, verifyMethod: other.method } : verified,
+        where,
+      );
       continue;
     }
     if (result.transient) {

@@ -1,10 +1,11 @@
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { connectionCode, eventBatchSchema } from "@soc/shared";
+import { connectionCode, eventBatchSchema, VERIFY_PATH } from "@soc/shared";
 import { verifySignature } from "../../../apps/ingest/src/lib/signature.ts";
 import {
   createMonitor,
   maskIdentifier,
+  NEXT_WAIT_MS,
   type MonitorOptions,
   type RequestLike,
 } from "../src/index.ts";
@@ -41,6 +42,8 @@ function monitorWith(ingest: ReturnType<typeof fakeIngest>, extra: Partial<Monit
     ...extra,
   });
 }
+
+const good = { siteKey: SITE_KEY, secretKey: SECRET, endpoint: "https://in.example.com" };
 
 const events = (s: Sent) => eventBatchSchema.parse(JSON.parse(s.body)).events;
 
@@ -199,8 +202,6 @@ describe("ordering", () => {
 });
 
 describe("configuration", () => {
-  const good = { siteKey: SITE_KEY, secretKey: SECRET, endpoint: "https://in.example.com" };
-
   test.each([
     [{ siteKey: "sk_live_x" }, "siteKey"],
     [{ secretKey: "pk_live_x" }, "secretKey"],
@@ -386,11 +387,11 @@ describe("framework adapters", () => {
     const ingest = fakeIngest();
     const m = monitorWith(ingest);
     type Hook = (req: unknown, reply: unknown) => Promise<void>;
-    const hooks: Hook[] = [];
+    const hooks: Record<string, Hook> = {};
     const done = vi.fn();
-    m.fastify()({ addHook: (_n, fn) => hooks.push(fn as Hook) }, {}, done);
+    m.fastify()({ addHook: (name, fn) => (hooks[name] = fn as Hook) }, {}, done);
     expect(done).toHaveBeenCalled();
-    await hooks[0]?.(
+    await hooks.onResponse?.(
       {
         raw: {
           method: "POST",
@@ -409,26 +410,84 @@ describe("framework adapters", () => {
     });
   });
 
-  test("Next.js middleware: records the request and flushes via waitUntil", async () => {
+  test("Next.js: one page view's requests go as one report, an attack at once", async () => {
+    vi.useFakeTimers();
     const ingest = fakeIngest();
     const m = monitorWith(ingest);
     const waits: Promise<unknown>[] = [];
-    m.next(
-      new Request("https://shop.example/menu?email=a@b.c", {
-        headers: { "x-forwarded-for": "203.0.113.2", "cf-connecting-ip": "8.8.8.8" },
-      }),
-      { waitUntil: (p) => void waits.push(p) },
-    );
+    const event = { waitUntil: (p: Promise<unknown>) => void waits.push(p) };
+    const headers = { "x-forwarded-for": "203.0.113.2", "cf-connecting-ip": "8.8.8.8" };
+    const visit = (path: string) =>
+      m.next(new Request(`https://shop.example${path}`, { headers }), event);
+    for (const path of ["/menu?page=2", "/menu?page=3", "/api/dishes"])
+      expect(visit(path)).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(NEXT_WAIT_MS);
     await Promise.all(waits);
-    const [e] = events(ingest.sent[0] as Sent);
-    expect(e).toMatchObject({
-      type: "request",
-      path: "/menu",
-      query: "email=[REDACTED]",
-      ip: "203.0.113.2",
-    });
+    vi.useRealTimers();
+    expect(ingest.sent).toHaveLength(1);
+    expect(events(ingest.sent[0] as Sent)).toMatchObject([
+      { type: "request", path: "/menu", ip: "203.0.113.2", count: 2 },
+      { path: "/api/dishes", count: 1 },
+    ]);
+    // What happened isn't known yet, so nothing is claimed about it.
+    expect(events(ingest.sent[0] as Sent)[0]?.status).toBeUndefined();
+
+    visit("/menu?id=1'&email=a@b.c");
+    await waits.at(-1);
+    expect(events(ingest.sent[1] as Sent)[0]?.query).toBe("id=1%27&email=[REDACTED]");
     m.next(new Request("https://shop.example/"));
     await m.flush();
+  });
+
+  test("Vercel's country header counts on Vercel only", async () => {
+    const country = async () => {
+      const ingest = fakeIngest();
+      const m = monitorWith(ingest);
+      m.next(new Request("https://x.example/?a='", { headers: { "x-vercel-ip-country": "BD" } }));
+      await m.flush();
+      return events(ingest.sent[0] as Sent)[0]?.country;
+    };
+    expect(await country()).toBeUndefined();
+    vi.stubEnv("VERCEL", "1");
+    expect(await country()).toBe("BD");
+    vi.unstubAllEnvs();
+  });
+
+  test("the ownership check is answered in every framework, and nothing else is touched", async () => {
+    const verifyToken = "0123456789abcdef0123456789abcdef";
+    const m = createMonitor({ code: connectionCode({ ...good, verifyToken }), fetch: vi.fn() });
+    const headers: Record<string, string> = {};
+    const end = vi.fn();
+    const res = Object.assign(new EventEmitter(), {
+      statusCode: 200,
+      setHeader: (k: string, v: string) => (headers[k] = v),
+      end,
+    });
+    const next = vi.fn();
+    m.express()({ url: `${VERIFY_PATH}?x=1`, headers: {} }, res, next);
+    expect(end).toHaveBeenCalledWith(verifyToken);
+    expect(headers["content-type"]).toContain("text/plain");
+    expect(next).not.toHaveBeenCalled();
+    m.express()({ url: `${VERIFY_PATH}/x`, headers: {} }, res, next);
+    expect(next).toHaveBeenCalledTimes(1);
+
+    const answer = m.next(new Request(`https://x.example${VERIFY_PATH}`));
+    expect(await answer?.text()).toBe(verifyToken);
+
+    const hooks: Record<string, (req: unknown, reply: unknown) => Promise<unknown>> = {};
+    m.fastify()(
+      { addHook: (name: string, fn: never) => (hooks[name] = fn) } as never,
+      {},
+      () => undefined,
+    );
+    const send = vi.fn();
+    await hooks.onRequest?.({ url: VERIFY_PATH, headers: {} }, { header: vi.fn(), send });
+    expect(send).toHaveBeenCalledWith(verifyToken);
+    await hooks.onRequest?.({ url: "/", headers: {} }, { header: vi.fn(), send });
+    expect(send).toHaveBeenCalledTimes(1);
+
+    const plain = createMonitor({ code: connectionCode(good), fetch: vi.fn() });
+    expect(plain.next(new Request(`https://x.example${VERIFY_PATH}`))).toBeUndefined();
   });
 
   test("falls back to the socket address", async () => {

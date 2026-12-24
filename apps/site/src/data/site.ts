@@ -3,10 +3,10 @@
  * 60 characters and a description under 155 (checked in test/content.test.ts).
  * Claims stay honest: what the product does today, on Cloudflare's free tier.
  */
-export const PRODUCT = "SOC Platform";
+export const PRODUCT = "SiteWarden";
 export const TAGLINE = "Website security monitoring for small businesses";
 
-export const APP_ORIGIN = import.meta.env.PUBLIC_APP_ORIGIN ?? "https://app.soc-platform.pages.dev";
+export const APP_ORIGIN = import.meta.env.PUBLIC_APP_ORIGIN ?? "https://app.sitewarden.example";
 export const SIGNUP = `${APP_ORIGIN}/login`;
 
 export interface Section {
@@ -704,7 +704,7 @@ export const DOCS: Doc[] = [
     slug: "webhooks",
     title: "Alert webhooks: payload and signature",
     description:
-      "Receive incident alerts as signed JSON: the payload, the X-Soc-Signature header and how to verify it.",
+      "Receive incident alerts as signed JSON: the payload, the X-SiteWarden-Signature header and how to verify it.",
     h1: "Alert webhooks",
     intro:
       "Add a webhook channel to get every alert as JSON. Each request is signed with the secret shown once when you add it.",

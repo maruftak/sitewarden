@@ -53,7 +53,7 @@ describe("Analytics Engine store", () => {
       series: [{ t: 1_700_000_000, pageviews: 5, requests: 0, bots: 1, attacks: 0 }],
       key: [{ key: "GB", n: "9" }],
       live: [{ ts: 1_700_000_100, source: "snippet", kind: "pageview", path: "/", status: 0 }],
-      max: [{ ts: 1_700_000_200 }],
+      max: [{ source: "edge", ts: 1_700_000_200 }],
     };
     const query = vi.fn(async (q: string) => {
       if (q.includes("AS pageviews") && !q.includes("GROUP BY t")) return answers.pageviews ?? [];
@@ -78,9 +78,9 @@ describe("Analytics Engine store", () => {
       path: "/",
       rules: "",
     });
-    expect(await store.lastEventAt(SITE)).toBe(1_700_000_200_000);
+    expect(await store.lastSeen(SITE)).toEqual([{ source: "edge", ts: 1_700_000_200_000 }]);
     answers.max = [{ ts: 0 }];
-    expect(await store.lastEventAt(SITE)).toBeNull();
+    expect(await store.lastSeen(SITE)).toEqual([]);
   });
 
   test("aeQuery: bearer token, FORMAT JSON, cached responses", async () => {

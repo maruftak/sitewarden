@@ -1,23 +1,27 @@
 /**
  * Everything a server-side connector needs, as one thing to copy and paste:
- * where to send events, the site's public key and its secret key.
+ * where to send events, the site's public key, its secret key and the token
+ * that proves who owns the website. With the token a connector answers the
+ * ownership check itself, so nobody has to edit DNS.
  *
- *   sw1.<base64url of {"e": endpoint, "k": public key, "s": secret key}>.<CRC-32>
+ *   sw1.<base64url of {"e": endpoint, "k": public key, "s": secret key, "v": token}>.<CRC-32>
  *
  * It contains the secret key, so it's as private as the key itself. The
  * checksum only catches a paste that lost its end; it isn't security. The PHP
  * and Python connectors read the same format (test/vectors/connection-code.json).
  */
-import { PUBLIC_KEY_RE } from "./events.ts";
+import { PUBLIC_KEY_RE, SECRET_KEY_RE } from "./keys.ts";
 
 export interface SiteConnection {
   /** Ingest address, origin only. */
   endpoint: string;
   siteKey: string;
   secretKey: string;
+  /** Answers the ownership check at VERIFY_PATH. */
+  verifyToken?: string;
 }
 
-export const SECRET_KEY_RE = /^sk_live_[A-Za-z0-9_-]{20,128}$/;
+const VERIFY_TOKEN_RE = /^[A-Za-z0-9_-]{8,128}$/;
 
 function crc32(s: string): string {
   let crc = ~0;
@@ -40,7 +44,7 @@ export function ingestOrigin(address: string): string | null {
 }
 
 export function connectionCode(c: SiteConnection): string {
-  const json = JSON.stringify({ e: c.endpoint, k: c.siteKey, s: c.secretKey });
+  const json = JSON.stringify({ e: c.endpoint, k: c.siteKey, s: c.secretKey, v: c.verifyToken });
   const payload = btoa(json).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   return `sw1.${payload}.${crc32(payload)}`;
 }
@@ -55,10 +59,11 @@ export function readConnectionCode(code: string): SiteConnection | null {
   } catch {
     return null;
   }
-  const { e, k, s } = (raw ?? {}) as Record<string, unknown>;
+  const { e, k, s, v } = (raw ?? {}) as Record<string, unknown>;
   if (typeof e !== "string" || typeof k !== "string" || typeof s !== "string") return null;
   const endpoint = ingestOrigin(e);
-  return endpoint && PUBLIC_KEY_RE.test(k) && SECRET_KEY_RE.test(s)
-    ? { endpoint, siteKey: k, secretKey: s }
-    : null;
+  if (!endpoint || !PUBLIC_KEY_RE.test(k) || !SECRET_KEY_RE.test(s)) return null;
+  // A connector prints the token on the website, so only a plain one will do.
+  const token = typeof v === "string" && VERIFY_TOKEN_RE.test(v) ? { verifyToken: v } : {};
+  return { endpoint, siteKey: k, secretKey: s, ...token };
 }

@@ -1,0 +1,22 @@
+{
+  "name": "sitewarden-connector",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SiteWarden connector: watches your website from your own Cloudflare account.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "SITEWARDEN_CODE": {
+        "description": "The connection code from your site's Connect page in SiteWarden. It starts with sw1."
+      }
+    }
+  }
+}

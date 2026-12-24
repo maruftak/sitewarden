@@ -7,12 +7,23 @@ import {
 } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { bucketKey, eventBatchSchema, Folder, type ServerEvent } from "@soc/shared";
+import {
+  bucketKey,
+  connectionCode,
+  eventBatchSchema,
+  Folder,
+  VERIFY_PATH,
+  type ServerEvent,
+} from "@soc/shared";
 import { verifySignature } from "../../../apps/ingest/src/lib/signature.ts";
-import worker, { resetStatus, STATUS_PATH, type Env } from "../src/index.ts";
+import worker, * as main from "../src/index.ts";
+import type { Env } from "../src/index.ts";
+import { STATUS_PATH } from "../src/paths.ts";
+import { resetStatus } from "../src/status.ts";
 import { resetLocal, WAIT_MS } from "../src/local.ts";
 import { isUrgent, loginPaths, requestEvent } from "../src/events.ts";
-import { checkConnection, sendConfig } from "../src/send.ts";
+import { checkConnection, siteOf } from "../src/send.ts";
+import { TEST_SITE } from "./site.ts";
 
 interface Sent {
   headers: Headers;
@@ -112,7 +123,7 @@ describe("buffering and sending", () => {
     expect(s.headers.get("x-source")).toBe("edge");
     const key = Array.from(
       new Uint8Array(
-        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(env.SECRET_KEY)),
+        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(TEST_SITE.secretKey)),
       ),
       (b) => b.toString(16).padStart(2, "0"),
     ).join("");
@@ -315,7 +326,7 @@ describe("the status page", () => {
 
   test("tells whoever knows the public key whether the connection works", async () => {
     vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json({ entries: [] }));
-    const res = await ask(env.SITE_KEY);
+    const res = await ask(TEST_SITE.siteKey);
     expect(await res.json()).toMatchObject({
       connector: "sitewarden-cloudflare",
       connection: "ok",
@@ -330,33 +341,62 @@ describe("the status page", () => {
     [500, "oops", "status_500"],
   ])("%i from us is passed on in a word", async (status, body, said) => {
     vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json(body, { status }));
-    expect(((await (await ask(env.SITE_KEY)).json()) as { connection: string }).connection).toBe(
-      said,
-    );
+    expect(
+      ((await (await ask(TEST_SITE.siteKey)).json()) as { connection: string }).connection,
+    ).toBe(said);
   });
 
   test("anyone else gets the site's own page", async () => {
     expect(await (await ask("pk_live_guess")).text()).toBe("origin page");
   });
 
-  test("a missing secret and an unreachable service are told apart", async () => {
-    expect(
-      await checkConnection({ ingestUrl: "https://in.test", siteKey: "pk", secretKey: "" }),
-    ).toBe("missing_secret_key");
+  test("an unreachable service", async () => {
     vi.mocked(globalThis.fetch).mockRejectedValue(new TypeError("offline"));
-    expect(
-      await checkConnection({ ingestUrl: "https://in.test", siteKey: "pk", secretKey: "s" }),
-    ).toBe("unreachable");
+    expect(await checkConnection(TEST_SITE)).toBe("unreachable");
+  });
+});
+
+test("the main file exports handlers only: Cloudflare refuses to start anything else", () => {
+  expect(Object.keys(main).sort()).toEqual(["EventBuffer", "default"]);
+});
+
+describe("the connection code", () => {
+  const askWith = async (path: string, code: string | undefined) => {
+    const c = createExecutionContext();
+    const res = await worker.fetch(
+      new Request(`https://shop.example${path}`) as Request<unknown, IncomingRequestCfProperties>,
+      { ...env, BLOCK_MODE: "on", SITEWARDEN_CODE: code } as Env,
+      c,
+    );
+    await waitOnExecutionContext(c);
+    return res;
+  };
+
+  test.each([undefined, "", "paste your code here"])(
+    "without a valid one (%j) the site works, nothing is sent, and the status page says why",
+    async (code) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      expect(await (await askWith("/?id=1'", code)).text()).toBe("origin page");
+      expect(sent).toHaveLength(0);
+      const status = (await (await askWith(STATUS_PATH, code)).json()) as { connection: string };
+      expect(status.connection).toBe("no_code");
+      expect(await (await askWith(VERIFY_PATH, code)).text()).toBe("origin page");
+    },
+  );
+
+  test("a bad one is complained about once, not for every visitor", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (let i = 0; i < 3; i++) expect(siteOf({ SITEWARDEN_CODE: "sw1.half" })).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(siteOf({ SITEWARDEN_CODE: ` ${connectionCode(TEST_SITE)}\n` })).toEqual(TEST_SITE);
   });
 
-  test("pasted settings are cleaned up", () => {
-    expect(
-      sendConfig({
-        INGEST_URL: " https://in.test/v1/collect\n",
-        SITE_KEY: "pk ",
-        SECRET_KEY: "\tsk",
-      }),
-    ).toEqual({ ingestUrl: "https://in.test", siteKey: "pk", secretKey: "sk" });
+  test("answers the ownership check, so nobody has to edit DNS", async () => {
+    const proof = await askWith(VERIFY_PATH, connectionCode(TEST_SITE));
+    expect(await proof.text()).toBe(TEST_SITE.verifyToken);
+    expect(proof.headers.get("cache-control")).toBe("no-store");
+    const old = connectionCode({ ...TEST_SITE, verifyToken: undefined });
+    expect(await (await askWith(VERIFY_PATH, old)).text()).toBe("origin page");
   });
 });
 

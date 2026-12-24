@@ -1,5 +1,6 @@
 export * from "./address.ts";
 export * from "./ids.ts";
+export * from "./keys.ts";
 export * from "./limits.ts";
 export * from "./domain.ts";
 export * from "./headers.ts";

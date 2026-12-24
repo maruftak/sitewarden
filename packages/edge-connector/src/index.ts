@@ -4,21 +4,21 @@
  * untouched; metadata is recorded after the response and never on the
  * critical path. If anything here fails, the visitor still gets the page.
  */
-import type { ServerEvent } from "@soc/shared";
+import { VERIFY_PATH, type ServerEvent } from "@soc/shared";
 import { shouldBlock } from "./blocklist.ts";
 import type { EventBuffer } from "./buffer.ts";
 import { geo, loginPaths, requestEvent, type CfInfo } from "./events.ts";
 import { enqueue } from "./local.ts";
-import { checkConnection, sendConfig } from "./send.ts";
+import { BEACON_PATH, STATUS_PATH } from "./paths.ts";
+import { siteOf } from "./send.ts";
+import { status } from "./status.ts";
 
+// Cloudflare refuses a Worker whose main file exports anything but handlers.
 export { EventBuffer } from "./buffer.ts";
 
-export const VERSION = "1.0.0";
-
 export interface Env {
-  INGEST_URL: string;
-  SITE_KEY: string;
-  SECRET_KEY: string;
+  /** The connection code from the site's Connect page. A secret: it holds the site's key. */
+  SITEWARDEN_CODE?: string;
   LOGIN_PATHS?: string;
   FLUSH_MINUTES?: string;
   /** "on" refuses requests from blocked sources with a 403 (allow entries win). */
@@ -27,19 +27,7 @@ export interface Env {
   BUFFER?: DurableObjectNamespace<EventBuffer>;
 }
 
-/** The snippet posts here on connected sites, so beacons cost the platform nothing (ADR 0004 §3). */
-export const BEACON_PATH = "/_sitewarden/collect";
-/** "Is it working?", for whoever set it up: answers only with the site's public key. */
-export const STATUS_PATH = "/_sitewarden/status";
 const BEACON_MAX_BYTES = 2048;
-const STATUS_CACHE_MS = 15_000;
-let lastStatus = { at: 0, result: "" };
-
-/** Test hook: forget the last status check. */
-export function resetStatus(): void {
-  lastStatus = { at: 0, result: "" };
-}
-
 async function beacon(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   if (request.method !== "POST")
     return new Response(null, { status: 405, headers: { allow: "POST" } });
@@ -73,25 +61,12 @@ async function beacon(request: Request, env: Env, ctx: ExecutionContext): Promis
   return new Response(null, { status: 202 });
 }
 
-async function status(env: Env): Promise<Response> {
-  if (Date.now() - lastStatus.at > STATUS_CACHE_MS)
-    lastStatus = { at: Date.now(), result: await checkConnection(sendConfig(env)) };
-  return Response.json(
-    {
-      connector: "sitewarden-cloudflare",
-      version: VERSION,
-      connection: lastStatus.result,
-      buffered: Boolean(env.BUFFER),
-      blocking: env.BLOCK_MODE === "on",
-    },
-    { headers: { "cache-control": "no-store", "x-robots-tag": "noindex" } },
-  );
-}
-
 async function blocked(request: Request, env: Env, ctx: ExecutionContext): Promise<boolean> {
   try {
+    const site = siteOf(env);
+    if (!site) return false;
     const cf = request.cf as CfInfo | undefined;
-    return await shouldBlock(sendConfig(env), ctx, {
+    return await shouldBlock(site, ctx, {
       ip: request.headers.get("cf-connecting-ip") ?? undefined,
       asn: typeof cf?.asn === "number" ? cf.asn : undefined,
       country: typeof cf?.country === "string" ? cf.country : undefined,
@@ -122,8 +97,14 @@ export default {
         return new Response(null, { status: 202 });
       }
     }
-    if (url.pathname === STATUS_PATH && url.searchParams.get("key") === sendConfig(env).siteKey)
+    const site = siteOf(env);
+    if (url.pathname === STATUS_PATH && (!site || url.searchParams.get("key") === site.siteKey))
       return status(env);
+    // Being able to put this Worker in front of a website proves who runs it.
+    if (url.pathname === VERIFY_PATH && site?.verifyToken)
+      return new Response(site.verifyToken, {
+        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+      });
     const start = Date.now();
     if (env.BLOCK_MODE === "on" && (await blocked(request, env, ctx))) {
       const refused = new Response("Access denied.", {

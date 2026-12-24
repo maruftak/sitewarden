@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { schema } from "@soc/db";
-import { PRODUCT_SLUG } from "@soc/shared";
+import { PRODUCT_NAME } from "@soc/shared";
 import { clientIp, clientNetwork, type AppContext, type AppEnv } from "../context.ts";
 import { generateBackupCodes, hashBackupCode, normalizeBackupCode } from "../lib/backup-codes.ts";
 import { sendMail } from "../lib/mail.ts";
@@ -56,7 +56,7 @@ async function notifyRecovery(c: AppContext): Promise<void> {
         to,
         subject: `A teammate used a backup code to sign in`,
         text: [
-          `${user.email} signed in to ${PRODUCT_SLUG} with a one-time backup code at ${when} UTC.`,
+          `${user.email} signed in to ${PRODUCT_NAME} with a one-time backup code at ${when} UTC.`,
           "They share a workspace that you own. People use backup codes when they lose their phone.",
           "",
           "If you weren't expecting this, contact them another way and, if needed, remove them from the workspace.",
@@ -67,7 +67,7 @@ async function notifyRecovery(c: AppContext): Promise<void> {
           to: user.email,
           subject: "You used a backup code to sign in",
           text: [
-            `Your ${PRODUCT_SLUG} account signed in with a one-time backup code at ${when} UTC.`,
+            `Your ${PRODUCT_NAME} account signed in with a one-time backup code at ${when} UTC.`,
             "",
             "If this wasn't you, someone has your email and a backup code. Sign in, remove any",
             "passkeys and authenticator apps you don't recognise, and make new backup codes.",

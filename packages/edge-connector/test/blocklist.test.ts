@@ -4,6 +4,7 @@ import { verifySignature } from "../../../apps/ingest/src/lib/signature.ts";
 import { fetchLists, REFRESH_MS, resetLists, shouldBlock } from "../src/blocklist.ts";
 import worker, { type Env } from "../src/index.ts";
 import { resetLocal, WAIT_MS } from "../src/local.ts";
+import { TEST_SITE as cfg } from "./site.ts";
 
 interface Entry {
   kind: string;
@@ -17,10 +18,8 @@ let listStatus = 200;
 let listCalls: Request[] = [];
 let originCalls = 0;
 
-const cfg = { ingestUrl: "https://in.test/", siteKey: env.SITE_KEY, secretKey: env.SECRET_KEY };
-
 beforeEach(async () => {
-  await caches.default.delete(`https://sitewarden.internal/lists/${env.SITE_KEY}`);
+  await caches.default.delete(`https://sitewarden.internal/lists/${cfg.siteKey}`);
   Object.assign(WAIT_MS, { urgent: 1, routine: 1, direct: 1 });
   entries = [];
   listStatus = 200;
@@ -74,11 +73,11 @@ describe("block mode", () => {
     const req = listCalls[0] as Request;
     const key = Array.from(
       new Uint8Array(
-        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(env.SECRET_KEY)),
+        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cfg.secretKey)),
       ),
       (b) => b.toString(16).padStart(2, "0"),
     ).join("");
-    expect(req.headers.get("x-site-key")).toBe(env.SITE_KEY);
+    expect(req.headers.get("x-site-key")).toBe(cfg.siteKey);
     expect(
       await verifySignature(
         key,

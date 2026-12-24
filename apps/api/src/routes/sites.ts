@@ -3,8 +3,8 @@ import { Hono } from "hono";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { schema, type Site } from "@soc/db";
-import { expectedMeta, expectedTxt, VERIFY_METHODS, verifyDomain, WELL_KNOWN_PATH } from "@soc/net";
-import { domainSchema, idSchema, newId } from "@soc/shared";
+import { expectedMeta, expectedTxt, VERIFY_METHODS, verifyAnyWay } from "@soc/net";
+import { domainSchema, idSchema, newId, VERIFY_PATH } from "@soc/shared";
 import type { AppContext, AppEnv } from "../context.ts";
 import { audit } from "../lib/audit.ts";
 import { hashSecretKey, newPublicKey, newSecretKey, newVerifyToken } from "../lib/keys.ts";
@@ -22,7 +22,8 @@ const MAX_SITES_PER_ORG = 50;
 const HOUR_MS = 3_600_000;
 
 const createSiteSchema = z.object({ domain: domainSchema }).strict();
-const verifySchema = z.object({ method: z.enum(VERIFY_METHODS) }).strict();
+/** Without a method we look everywhere. */
+const verifySchema = z.object({ method: z.enum(VERIFY_METHODS).optional() }).strict();
 const siteParam = z.object({ siteId: idSchema });
 
 /** Public shape of a site. Never includes the secret key hash. */
@@ -42,7 +43,7 @@ export function siteDto(site: Site) {
     verification: {
       dnsTxt: expectedTxt(site.verifyToken),
       metaTag: expectedMeta(site.verifyToken),
-      filePath: WELL_KNOWN_PATH,
+      filePath: VERIFY_PATH,
       fileContent: site.verifyToken,
     },
   };
@@ -101,7 +102,7 @@ export const siteRoutes = new Hono<AppEnv>()
       const site = await loadSite(c, siteId);
       if (!site) return c.json({ error: "Not found" }, 404);
       const limited = await checkLimits(c.env.RATE_LIMITER, [
-        { key: `verify:${siteId}`, limit: 10, windowMs: HOUR_MS },
+        { key: `verify:${siteId}`, limit: 20, windowMs: HOUR_MS },
       ]);
       if (!limited.ok) {
         return c.json(
@@ -112,17 +113,27 @@ export const siteRoutes = new Hono<AppEnv>()
           },
         );
       }
-      const result = await verifyDomain(site.domainAscii, site.verifyToken, method, {
-        dohUrl: c.var.config.DOH_URL,
-      });
-      if (!result.ok) return c.json({ verified: false, reason: result.reason }, 200);
+      const result = await verifyAnyWay(
+        site.domainAscii,
+        site.verifyToken,
+        { dohUrl: c.var.config.DOH_URL },
+        method ? [method] : undefined,
+      );
+      if (!result.ok || !result.method) {
+        const [only] = result.tried;
+        return c.json({
+          verified: false,
+          reason: method && only ? only.reason : result.reason,
+          tried: result.tried,
+        });
+      }
       const now = Date.now();
       await c.var.org.scope.update(
         schema.sites,
-        { verifiedAt: now, verifyMethod: method, verifyCheckedAt: now, verifyFailures: 0 },
+        { verifiedAt: now, verifyMethod: result.method, verifyCheckedAt: now, verifyFailures: 0 },
         eq(schema.sites.id, siteId),
       );
-      await audit(c, `site.verify.${method}`, siteId);
+      await audit(c, `site.verify.${result.method}`, siteId);
       return c.json({ verified: true });
     },
   )

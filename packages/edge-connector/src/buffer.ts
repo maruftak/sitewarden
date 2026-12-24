@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { Folder, type ServerEvent } from "@soc/shared";
 import type { Env } from "./index.ts";
 import { isUrgent, loginPaths } from "./events.ts";
-import { sendConfig, sendEvents } from "./send.ts";
+import { sendEvents, siteOf } from "./send.ts";
 
 const URGENT_INTERVAL_MS = 10_000;
 const MAX_BUCKETS = 2_000;
@@ -60,9 +60,10 @@ export class EventBuffer extends DurableObject<Env> {
     const events = [...this.held, ...this.folded.drain()];
     this.held = [];
     this.hasUrgent = false;
-    if (!events.length) return;
+    const site = siteOf(this.env);
+    if (!events.length || !site) return;
     this.fresh = false;
-    const failed = await sendEvents(sendConfig(this.env), events);
+    const failed = await sendEvents(site, events);
     for (const e of failed) this.hold(e);
   }
 

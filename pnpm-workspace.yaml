@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - connectors
   - e2e
 allowBuilds:
   esbuild: true

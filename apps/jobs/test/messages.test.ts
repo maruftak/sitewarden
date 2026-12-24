@@ -187,7 +187,7 @@ describe("weekly report", () => {
       sent += await sendWeeklyReports(env, at);
     }
     expect(sent).toBeGreaterThan(0);
-    expect(world.mail.some((m) => m.subject === "Your weekly soc-platform report: Bakery")).toBe(
+    expect(world.mail.some((m) => m.subject === "Your weekly SiteWarden report: Bakery")).toBe(
       true,
     );
   });

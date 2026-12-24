@@ -296,7 +296,7 @@ describe("delivery", () => {
     );
     const req = calls.find((c) => c.url.startsWith("https://hooks.example.com"));
     const body = (await req?.text()) ?? "";
-    expect(req?.headers.get("x-soc-signature")).toBe(
+    expect(req?.headers.get("x-sitewarden-signature")).toBe(
       await webhookSignature("whsec", deps.now, body),
     );
   });

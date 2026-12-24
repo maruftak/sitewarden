@@ -265,6 +265,25 @@ importers:
         specifier: 6.0.3
         version: 6.0.3
 
+  connectors:
+    dependencies:
+      '@soc/edge-connector':
+        specifier: workspace:*
+        version: link:../packages/edge-connector
+      '@soc/sdk-node':
+        specifier: workspace:*
+        version: link:../packages/sdk-node
+      '@soc/shared':
+        specifier: workspace:*
+        version: link:../packages/shared
+    devDependencies:
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      wrangler:
+        specifier: 4.145.0
+        version: 4.145.0(@cloudflare/workers-types@5.20260930.2)(@types/node@22.15.17)
+
   e2e:
     devDependencies:
       '@axe-core/playwright':
@@ -763,6 +782,7 @@ packages:
 
   '@cloudflare/vitest-pool-workers@0.22.0':
     resolution: {integrity: sha512-OJv/qikkOgxnKxJ5xrLS7zuOLZhc/6iziU+llqZm4tiQf2CJUYwlMuXN68VaWIQebORd1AUx4w6A0oy8XRbuaQ==}
+    deprecated: '@cloudflare/vitest-pool-workers has been renamed to @cloudflare/vitest-plugin. This package will not receive future updates.'
     peerDependencies:
       '@vitest/runner': ^4.1.0
       '@vitest/snapshot': ^4.1.0

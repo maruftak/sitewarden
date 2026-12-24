@@ -4,6 +4,7 @@
  * data; bodies, cookies and Authorization headers have no field at all.
  */
 import { z } from "zod";
+import { PUBLIC_KEY_RE } from "./keys.ts";
 import { INGEST_LIMITS } from "./limits.ts";
 import { truncateUtf8 } from "./redact.ts";
 
@@ -11,7 +12,6 @@ const text = (max: number) => z.string().transform((s) => truncateUtf8(s, max));
 const optText = (max: number) => text(max).optional();
 const int = (min: number, max: number) => z.number().int().min(min).max(max);
 
-export const PUBLIC_KEY_RE = /^pk_live_[0-9a-f]{24}$/;
 export const publicKeySchema = z.string().regex(PUBLIC_KEY_RE, "Invalid site key");
 
 /** One page view from the browser snippet. Short keys keep the snippet small. */

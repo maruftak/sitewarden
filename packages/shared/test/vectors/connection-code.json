@@ -16,8 +16,26 @@
         "siteKey": "pk_live_0123456789ab0123456789ab",
         "secretKey": "sk_live_vector-only-not-a-real-key_0123456789"
       }
+    },
+    {
+      "code": "sw1.eyJlIjoiaHR0cHM6Ly9pbi5leGFtcGxlLmNvbSIsImsiOiJwa19saXZlXzAxMjM0NTY3ODlhYjAxMjM0NTY3ODlhYiIsInMiOiJza19saXZlX3ZlY3Rvci1vbmx5LW5vdC1hLXJlYWwta2V5XzAxMjM0NTY3ODkiLCJ2IjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYifQ.d4d6bbf1",
+      "connection": {
+        "endpoint": "https://in.example.com",
+        "siteKey": "pk_live_0123456789ab0123456789ab",
+        "secretKey": "sk_live_vector-only-not-a-real-key_0123456789",
+        "verifyToken": "0123456789abcdef0123456789abcdef"
+      }
     }
   ],
+  "tokenIgnored": {
+    "why": "a token that would be unsafe to print on a page is left out",
+    "code": "sw1.eyJlIjoiaHR0cHM6Ly9pbi5leGFtcGxlLmNvbSIsImsiOiJwa19saXZlXzAxMjM0NTY3ODlhYjAxMjM0NTY3ODlhYiIsInMiOiJza19saXZlX3ZlY3Rvci1vbmx5LW5vdC1hLXJlYWwta2V5XzAxMjM0NTY3ODkiLCJ2IjoiPHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0PiJ9.a3a37073",
+    "connection": {
+      "endpoint": "https://in.example.com",
+      "siteKey": "pk_live_0123456789ab0123456789ab",
+      "secretKey": "sk_live_vector-only-not-a-real-key_0123456789"
+    }
+  },
   "invalid": [
     {
       "why": "empty",

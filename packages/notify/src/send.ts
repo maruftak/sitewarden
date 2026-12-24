@@ -43,7 +43,7 @@ async function hmacHex(key: string, msg: string): Promise<string> {
 }
 
 /**
- * Webhook receivers verify: X-Soc-Signature: t=<unix ms>,v1=hex(HMAC-SHA256(secret, `${t}.${body}`)).
+ * Webhook receivers verify: X-SiteWarden-Signature: t=<unix ms>,v1=hex(HMAC-SHA256(secret, `${t}.${body}`)).
  */
 export async function webhookSignature(secret: string, t: number, body: string): Promise<string> {
   return `t=${t},v1=${await hmacHex(secret, `${t}.${body}`)}`;
@@ -90,7 +90,7 @@ export async function deliver(
     case "webhook": {
       const body = webhookBody(alert, now);
       return post(config.url, body, deps, {
-        "x-soc-signature": await webhookSignature(config.secret, now, body),
+        "x-sitewarden-signature": await webhookSignature(config.secret, now, body),
       });
     }
     case "telegram": {

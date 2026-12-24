@@ -7,7 +7,7 @@
 import { and, gte, inArray } from "drizzle-orm";
 import { createDb, schema, type Database } from "@soc/db";
 import { sendMail } from "@soc/notify";
-import { PRODUCT_SLUG } from "@soc/shared";
+import { PRODUCT_NAME } from "@soc/shared";
 import { jobsConfig, type Env, type JobsConfig } from "../env.ts";
 import { grade, type Finding } from "@soc/scanner";
 
@@ -152,7 +152,7 @@ export async function sendWeeklyReports(env: Env, now: number): Promise<number> 
       try {
         await sendMail(config.mail, {
           to,
-          subject: `Your weekly ${PRODUCT_SLUG} report: ${org.name}`,
+          subject: `Your weekly ${PRODUCT_NAME} report: ${org.name}`,
           text,
         });
         sent += 1;

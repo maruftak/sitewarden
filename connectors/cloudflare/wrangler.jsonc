@@ -1,0 +1,19 @@
+{
+  // SiteWarden connector: runs on your Cloudflare account, in front of your website.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sitewarden-connector",
+  "main": "worker.js",
+  "compatibility_date": "2026-08-01",
+  // Holds ordinary visits for a few minutes and sends them as counts.
+  "durable_objects": { "bindings": [{ "name": "BUFFER", "class_name": "EventBuffer" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EventBuffer"] }],
+  // One secret is needed: SITEWARDEN_CODE, from your site's Connect page.
+  "vars": {
+    // Your login pages, separated by commas.
+    "LOGIN_PATHS": "/wp-login.php,/login,/signin,/admin,/user/login",
+    // "on" refuses visitors on your site's block list.
+    "BLOCK_MODE": "off",
+  },
+  // Which addresses to watch. You can also add this in Cloudflare's dashboard.
+  // "routes": [{ "pattern": "*example.com/*", "zone_name": "example.com" }]
+}

@@ -6,7 +6,7 @@
 import { Folder, type ServerEvent } from "@soc/shared";
 import { isUrgent, loginPaths } from "./events.ts";
 import type { Env } from "./index.ts";
-import { sendConfig, sendEvents } from "./send.ts";
+import { sendEvents, siteOf } from "./send.ts";
 
 const BATCH_MAX = 25;
 const DIRECT_MAX = 500;
@@ -31,7 +31,8 @@ async function handOn(env: Env): Promise<void> {
   const batch = waiting;
   waiting = [];
   dueAt = 0;
-  if (!batch.length) return;
+  const site = siteOf(env);
+  if (!batch.length || !site) return;
   if (env.BUFFER) {
     try {
       await env.BUFFER.get(env.BUFFER.idFromName("buffer")).add(batch);
@@ -48,7 +49,7 @@ async function handOn(env: Env): Promise<void> {
     if (e.type === "pageview" || isUrgent(e, logins)) events.push(e);
     else routine.add(e);
   }
-  const failed = await sendEvents(sendConfig(env), [...events, ...routine.drain()]);
+  const failed = await sendEvents(site, [...events, ...routine.drain()]);
   waiting = [...failed, ...waiting].slice(-DIRECT_MAX);
 }
 

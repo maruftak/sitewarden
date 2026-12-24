@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")/../apps/api"
 STATE="../../e2e/.state"
 rm -rf "$STATE"
-pnpm exec wrangler d1 migrations apply soc-db --local --persist-to "$STATE" >/dev/null
+pnpm exec wrangler d1 migrations apply sitewarden-db --local --persist-to "$STATE" >/dev/null
 exec pnpm exec wrangler dev --port 8787 --ip 127.0.0.1 --persist-to "$STATE" --show-interactive-dev-session=false \
   --var ENVIRONMENT:test \
   --var APP_ORIGIN:http://localhost:4173 \

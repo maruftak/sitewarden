@@ -1,4 +1,4 @@
-import type { ServerEvent } from "@soc/shared";
+import { readConnectionCode, type ServerEvent, type SiteConnection } from "@soc/shared";
 
 const enc = new TextEncoder();
 const hex = (b: ArrayBuffer) =>
@@ -15,22 +15,20 @@ async function hmac(key: string, msg: string): Promise<string> {
   return hex(await crypto.subtle.sign("HMAC", k, enc.encode(msg)));
 }
 
-export interface SendConfig {
-  ingestUrl: string;
-  siteKey: string;
-  secretKey: string;
-}
+let read: { code: string; site: SiteConnection | null } | null = null;
 
-export const sendConfig = (env: {
-  INGEST_URL: string;
-  SITE_KEY: string;
-  SECRET_KEY: string;
-}): SendConfig => ({
-  // Pasted values often bring a space or a line break along.
-  ingestUrl: (env.INGEST_URL ?? "").trim().replace(/\/v1\/.*$/, ""),
-  siteKey: (env.SITE_KEY ?? "").trim(),
-  secretKey: (env.SECRET_KEY ?? "").trim(),
-});
+/** The site's connection, read from its code once and not for every visitor. Null without a valid one. */
+export function siteOf(env: { SITEWARDEN_CODE?: string }): SiteConnection | null {
+  const code = env.SITEWARDEN_CODE ?? "";
+  if (read?.code !== code) {
+    read = { code, site: readConnectionCode(code) };
+    if (!read.site)
+      console.warn(
+        "SiteWarden isn't connected: set the secret SITEWARDEN_CODE to the whole connection code from your site's Connect page.",
+      );
+  }
+  return read.site;
+}
 
 export const MAX_BATCH = 100;
 /** Complaints about a wrong key go to the Worker's own log, not once per batch. */
@@ -39,35 +37,36 @@ let complainedAt = 0;
 
 /** Headers that prove a request comes from this site (SPEC §6, ADR 0008). */
 export async function signedHeaders(
-  cfg: SendConfig,
+  site: SiteConnection,
   body: string,
   now = Date.now(),
 ): Promise<Record<string, string>> {
-  const key = hex(await crypto.subtle.digest("SHA-256", enc.encode(cfg.secretKey)));
+  const key = hex(await crypto.subtle.digest("SHA-256", enc.encode(site.secretKey)));
   const timestamp = String(now);
   return {
     "x-source": "edge",
-    "x-site-key": cfg.siteKey,
+    "x-site-key": site.siteKey,
     "x-timestamp": timestamp,
     "x-signature": await hmac(key, `${timestamp}.${body}`),
   };
 }
 
-export const ingestBase = (cfg: SendConfig) => cfg.ingestUrl.replace(/\/+$/, "");
-
 /**
  * Posts events signed, 100 per request (signing key = SHA-256 of the secret).
  * Returns the events that could not be delivered.
  */
-export async function sendEvents(cfg: SendConfig, events: ServerEvent[]): Promise<ServerEvent[]> {
+export async function sendEvents(
+  site: SiteConnection,
+  events: ServerEvent[],
+): Promise<ServerEvent[]> {
   const failed: ServerEvent[] = [];
   for (let i = 0; i < events.length; i += MAX_BATCH) {
     const batch = events.slice(i, i + MAX_BATCH);
     const body = JSON.stringify({ events: batch });
     try {
-      const res = await fetch(`${ingestBase(cfg)}/v1/events`, {
+      const res = await fetch(`${site.endpoint}/v1/events`, {
         method: "POST",
-        headers: { "content-type": "application/json", ...(await signedHeaders(cfg, body)) },
+        headers: { "content-type": "application/json", ...(await signedHeaders(site, body)) },
         body,
         signal: AbortSignal.timeout(10_000),
       });
@@ -76,7 +75,7 @@ export async function sendEvents(cfg: SendConfig, events: ServerEvent[]): Promis
       else if (!res.ok && Date.now() - complainedAt > COMPLAIN_EVERY_MS) {
         complainedAt = Date.now();
         console.warn(
-          `SiteWarden refused this site's events (${res.status}). Check SITE_KEY and SECRET_KEY, and that the site is still verified.`,
+          `SiteWarden refused this site's events (${res.status}). Copy a new connection code from its Connect page, and check that the site is still verified.`,
         );
       }
     } catch {
@@ -87,11 +86,11 @@ export async function sendEvents(cfg: SendConfig, events: ServerEvent[]): Promis
 }
 
 /** One signed call that changes nothing: do the address and keys work? */
-export async function checkConnection(cfg: SendConfig): Promise<string> {
-  if (!cfg.secretKey) return "missing_secret_key";
+export async function checkConnection(site: SiteConnection | null): Promise<string> {
+  if (!site) return "no_code";
   try {
-    const res = await fetch(`${ingestBase(cfg)}/v1/blocklist`, {
-      headers: await signedHeaders(cfg, ""),
+    const res = await fetch(`${site.endpoint}/v1/blocklist`, {
+      headers: await signedHeaders(site, ""),
       signal: AbortSignal.timeout(5_000),
     });
     if (res.ok) return "ok";

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { VERIFY_NAME } from "@soc/shared";
-import { expectedMeta, expectedTxt, verifyDomain, WELL_KNOWN_PATH } from "../src/verify.ts";
+import { VERIFY_NAME, VERIFY_PATH } from "@soc/shared";
+import { expectedMeta, expectedTxt, verifyAnyWay, verifyDomain } from "../src/verify.ts";
 import { fakeNet } from "./fake-net.ts";
 
 afterEach(() => vi.restoreAllMocks());
@@ -72,7 +72,7 @@ describe("meta", () => {
 });
 
 describe("file", () => {
-  const url = `https://example.com${WELL_KNOWN_PATH}`;
+  const url = `https://example.com${VERIFY_PATH}`;
 
   test.each([TOKEN, `${TOKEN}\n`, expectedTxt(TOKEN)])("passes with body %j", async (body) => {
     fakeNet({ dns: { "example.com": PUBLIC }, http: { [url]: () => new Response(body) } });
@@ -136,7 +136,7 @@ describe("failure reasons", () => {
   });
 
   test("a missing well-known file is explained", async () => {
-    const url = `https://example.com${WELL_KNOWN_PATH}`;
+    const url = `https://example.com${VERIFY_PATH}`;
     fakeNet({
       dns: { "example.com": PUBLIC },
       http: { [url]: () => new Response("nope", { status: 404 }) },
@@ -149,5 +149,49 @@ describe("failure reasons", () => {
 
   test("the meta tag is described for the user", () => {
     expect(expectedMeta(TOKEN)).toBe(`<meta name="${VERIFY_NAME}" content="${TOKEN}">`);
+  });
+});
+
+describe("looking everywhere at once", () => {
+  const file = `https://example.com${VERIFY_PATH}`;
+  const home = "https://example.com/";
+  const page =
+    (body = "", status = 200) =>
+    () =>
+      new Response(body, { status });
+
+  test.each([
+    ["file", { http: { [file]: page(TOKEN), [home]: page() } }],
+    ["meta", { http: { [file]: page("", 404), [home]: page(expectedMeta(TOKEN)) } }],
+    [
+      "dns",
+      { http: { [file]: page("", 404), [home]: page() }, txt: { TXT: [expectedTxt(TOKEN)] } },
+    ],
+  ])("finds the %s", async (method, { http, ...rest }) => {
+    const txt = "txt" in rest ? rest.txt : {};
+    fakeNet({ dns: { "example.com": { ...PUBLIC, ...txt } }, http });
+    expect(await verifyAnyWay("example.com", TOKEN)).toEqual({ ok: true, method, tried: [] });
+  });
+
+  test("says what each way answered when none worked", async () => {
+    fakeNet({
+      dns: { "example.com": PUBLIC },
+      http: { [file]: page("", 404), [home]: page("<html></html>") },
+    });
+    const r = await verifyAnyWay("example.com", TOKEN);
+    expect(r).toMatchObject({ ok: false, transient: false });
+    expect(r.reason).toContain("didn't find any proof yet");
+    expect(r.tried).toEqual([
+      { method: "file", reason: "The file returned status 404" },
+      { method: "meta", reason: "The meta tag was not found on your homepage" },
+      { method: "dns", reason: expect.stringContaining("TXT record was not found") },
+    ]);
+  });
+
+  test("a website that can't be reached is called that", async () => {
+    fakeNet({ dns: {}, http: {} });
+    const r = await verifyAnyWay("example.com", TOKEN);
+    expect(r.reason).not.toContain("didn't find");
+    expect(r.reason).toBe(r.tried[0]?.reason);
   });
 });

@@ -5,10 +5,10 @@
  *   app.use(monitor.express());
  *   monitor.auth({ type: "login.failure", identifier: email, reason: "bad_password", req });
  */
-import type { ServerEvent, ServerEventType } from "@soc/shared";
+import { needsDetail, VERIFY_PATH, type ServerEvent, type ServerEventType } from "@soc/shared";
 import { IngestClient, type ClientOptions, type ClientStats } from "./client.ts";
 import { hashIdentifier, maskIdentifier } from "./identity.ts";
-import { clientIp, describeRequest, header, type RequestLike } from "./request.ts";
+import { clientIp, describeRequest, header, splitUrl, type RequestLike } from "./request.ts";
 
 export interface MonitorOptions extends ClientOptions {
   /** Your own login pages, if they aren't called /login, /signin or /wp-login.php. */
@@ -39,20 +39,23 @@ export type OtherType = Exclude<ServerEventType, "request" | "pageview" | `auth.
 interface NodeResponse {
   statusCode: number;
   getHeader?: (name: string) => unknown;
+  setHeader?: (name: string, value: string) => unknown;
+  end?: (body: string) => unknown;
   once: (event: "finish" | "close", fn: () => void) => unknown;
+}
+
+interface FastifyReplyLike {
+  statusCode: number;
+  elapsedTime?: number;
+  getHeader?: (name: string) => unknown;
+  header: (name: string, value: string) => unknown;
+  send: (body: string) => unknown;
 }
 
 interface FastifyLike {
   addHook(
-    name: "onResponse",
-    fn: (
-      request: RequestLike & { raw?: RequestLike },
-      reply: {
-        statusCode: number;
-        elapsedTime?: number;
-        getHeader?: (name: string) => unknown;
-      },
-    ) => Promise<void>,
+    name: "onRequest" | "onResponse",
+    fn: (request: RequestLike & { raw?: RequestLike }, reply: FastifyReplyLike) => Promise<unknown>,
   ): unknown;
 }
 
@@ -70,8 +73,12 @@ export interface Monitor {
   express(): (req: RequestLike, res: NodeResponse, next: () => void) => void;
   /** Fastify plugin (register with fastify.register). */
   fastify(): (instance: FastifyLike, _opts: unknown, done: () => void) => void;
-  /** Next.js middleware hook: call with the request and the middleware event. */
-  next(request: Request, event?: { waitUntil(p: Promise<unknown>): void }): void;
+  /**
+   * Next.js: call it in proxy.ts (middleware.ts before Next.js 16) with the
+   * request and the event. Return what it returns, if anything: that's the
+   * answer to the ownership check.
+   */
+  next(request: Request, event?: { waitUntil(p: Promise<unknown>): void }): Response | undefined;
   flush(): Promise<void>;
   close(): Promise<void>;
   stats(): ClientStats;
@@ -80,6 +87,12 @@ export interface Monitor {
 /** "text/html" from whatever a framework's getHeader returns. */
 const mediaType = (v: unknown) =>
   typeof v === "string" ? v.split(";", 1)[0]?.trim().slice(0, 64) || undefined : undefined;
+
+/**
+ * How long a Next.js instance waits for more requests before it reports the
+ * routine ones. One page view is a handful of requests: one report is enough.
+ */
+export const NEXT_WAIT_MS = 3_000;
 
 /** Has the shape of a monitor and does nothing. */
 function disabled(): Monitor {
@@ -173,6 +186,17 @@ export function createMonitor(options: MonitorOptions): Monitor {
     await client.flush();
   }
 
+  let soon: Promise<void> | null = null;
+  const flushSoon = () =>
+    (soon ??= new Promise<void>((resolve) => setTimeout(resolve, NEXT_WAIT_MS)).then(() => {
+      soon = null;
+      return flushAll();
+    }));
+
+  /** The website answers its own ownership check, so nobody has to edit DNS. */
+  const proof = (req: RequestLike) =>
+    client.verifyToken && splitUrl(req).path === VERIFY_PATH ? client.verifyToken : null;
+
   const monitor: Monitor = {
     enabled: true,
     request(req, outcome) {
@@ -201,6 +225,13 @@ export function createMonitor(options: MonitorOptions): Monitor {
     },
     express() {
       return (req, res, next) => {
+        const token = proof(req);
+        if (token && res.setHeader && res.end) {
+          res.setHeader("content-type", "text/plain; charset=utf-8");
+          res.setHeader("cache-control", "no-store");
+          res.end(token);
+          return;
+        }
         const start = performance.now();
         let done = false;
         const finish = () => {
@@ -221,6 +252,13 @@ export function createMonitor(options: MonitorOptions): Monitor {
     },
     fastify() {
       return (instance, _opts, done) => {
+        instance.addHook("onRequest", async (request, reply) => {
+          const token = proof(request);
+          if (!token) return undefined;
+          reply.header("content-type", "text/plain; charset=utf-8");
+          reply.header("cache-control", "no-store");
+          return reply.send(token);
+        });
         instance.addHook("onResponse", async (request, reply) => {
           const { raw } = request;
           monitor.request(
@@ -246,11 +284,19 @@ export function createMonitor(options: MonitorOptions): Monitor {
       };
     },
     next(request, event) {
-      // Middleware runs before the page, so the status isn't known yet.
-      safe(() =>
-        emit("request", { method: request.method, url: request.url, headers: request.headers }, {}),
-      );
-      event?.waitUntil(flushAll());
+      const req = { method: request.method, url: request.url, headers: request.headers };
+      const token = proof(req);
+      if (token)
+        return new Response(token, {
+          headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+        });
+      // This runs before the page, so the status isn't known yet.
+      safe(() => {
+        emit("request", req, {});
+        const routine = !needsDetail({ type: "request", ts: 0, ...describeRequest(req) });
+        event?.waitUntil(routine ? flushSoon() : flushAll());
+      });
+      return undefined;
     },
     flush: flushAll,
     close: async () => {
