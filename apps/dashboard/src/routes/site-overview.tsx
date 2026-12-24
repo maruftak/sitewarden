@@ -122,6 +122,7 @@ function Stats({ orgId, siteId, timeZone }: { orgId: string; siteId: string; tim
             </Term>
           }
           value={formatCount(s.visitors)}
+          hint={!hasViews && s.requests > 0 ? "No page views to count from" : undefined}
         />
         <StatTile label={hasViews ? "Page views" : "Requests"} value={formatCount(traffic)} />
         <StatTile

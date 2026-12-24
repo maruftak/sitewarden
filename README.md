@@ -132,7 +132,9 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a pull request, and
 
 Frontend and site to Cloudflare Pages, the three Workers to Cloudflare, the
 database to D1 — all on the free tier. The steps are in
-[`docs/deploy.md`](docs/deploy.md).
+[`docs/deploy.md`](docs/deploy.md), which also has a
+[run-your-own-instance](docs/deploy.md#running-your-own-instance) guide for
+self-hosting under the AGPL.
 
 ## Licence
 

@@ -36,12 +36,12 @@ wins. Still open if wanted: enrich ordinary (non-auth) traffic too, so "where
 your visitors are" is fuller on those connectors — left out for now to keep the
 subrequest budget for logins.
 
-### 3. An API-only backend looks empty
+### 3. An API-only backend looks empty — addressed
 
-On a site that serves JSON rather than HTML (an API behind the Node package),
-"Visitors" and "Page views" are correctly 0 — but a new user reads that as
-broken. Either detect that a site is API-only and hide/relabel those tiles
-("Requests" instead), or show a one-line hint explaining why.
+_Done (2026-12-24)._ On a site that serves JSON rather than HTML, "Page views"
+already relabels to "Requests"; the overview now also shows a one-line hint on
+the "Visitors" tile ("No page views to count from") when there is request
+traffic but no page views, so the 0 no longer reads as broken.
 
 ### 4. Alert channels — already covered
 
@@ -49,14 +49,14 @@ Email, Telegram, Slack, Discord and signed webhooks are all implemented and
 tested (proper per-service payloads, incoming-webhook URL validation, mention
 suppression). No gap here; listed only so it isn't mistaken for one.
 
-### 5. The self-hosting story is unfinished
+### 5. The self-hosting story — addressed
 
-The connectors point at a dashboard URL, which implies a hosted service, but the
-repo is the whole platform. It isn't clear whether someone can stand up their
-own instance. A short "run your own SiteWarden" guide (the Workers, D1, the
-secrets, the one required external account) would open the project to the
-self-hosting audience an AGPL tool attracts — or, if hosted-only is the
-intent, say so plainly in the README.
+_Done (2026-12-24)._ `docs/deploy.md` now has a "Running your own instance"
+guide: fork, one Cloudflare account, what you can't skip (D1/KV/Analytics, the
+two secrets, one sign-in method and a mail sender) versus what you can leave out
+at first (Turnstile, Telegram, the CI pipeline), and the by-hand `wrangler
+deploy` commands. The README links to it. Still worth adding later: a one-command
+local-to-cloud bootstrap script.
 
 ### 6. No account or billing for a hosted product
 
