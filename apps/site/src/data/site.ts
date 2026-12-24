@@ -31,10 +31,10 @@ export const FEATURES: Page[] = [
     slug: "attack-detection",
     title: "Attack detection for small websites",
     description:
-      "30 detection rules for SQL injection, XSS, brute force, scanners and more, explained in plain English with what to do next.",
+      "30+ detection rules for SQL injection, XSS, brute force, scanners and more, explained in plain English with what to do next.",
     h1: "Know when someone attacks your website",
     intro:
-      "Every request your server sees is checked against 30 rules: injection attempts, path traversal, web shells, scanners, floods and more. Attempts from one source become one incident, scored by risk, with a plain-English summary.",
+      "Every request your server sees is checked against a library of rules: injection attempts, path traversal, web shells, scanners, floods and more. Attempts from one source become one incident, scored by risk, with a plain-English summary.",
     sections: [
       {
         title: "Incidents, not noise",

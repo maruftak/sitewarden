@@ -309,8 +309,8 @@ export function SiteProtectionPage() {
       <Panel className="flex flex-col gap-2">
         <h2 className="text-lg font-semibold">Detection rules</h2>
         <p className="text-sm text-ink-soft">
-          All 30 rules are on by default. Turn one off if it doesn't suit your site; in Expert mode
-          you can tune its thresholds.
+          All rules are on by default. Turn one off if it doesn't suit your site; in Expert mode you
+          can tune its thresholds.
         </p>
         {rules.isPending ? (
           <Loading />
