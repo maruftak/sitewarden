@@ -1,11 +1,23 @@
-import { INGEST_LIMITS, type ServerEvent } from "@soc/shared";
+import {
+  Folder,
+  ingestOrigin,
+  INGEST_LIMITS,
+  needsDetail,
+  PUBLIC_KEY_RE,
+  readConnectionCode,
+  SECRET_KEY_RE,
+  type ServerEvent,
+  type SiteConnection,
+} from "@soc/shared";
 import { hmacHex, sha256Hex } from "./crypto.ts";
 
 export interface ClientOptions {
-  siteKey: string;
-  secretKey: string;
+  /** The connection code from your site's Connect page. Holds the three values below. */
+  code?: string;
+  siteKey?: string;
+  secretKey?: string;
   /** Ingest base URL, e.g. https://in.example.com */
-  endpoint: string;
+  endpoint?: string;
   flushIntervalMs?: number;
   maxBatch?: number;
   maxQueue?: number;
@@ -23,39 +35,55 @@ export interface ClientStats {
 
 const DEFAULTS = { flushIntervalMs: 5_000, maxBatch: 50, maxQueue: 1_000 };
 
+/** The connection from a code or from separate values; says what's wrong with either. */
+export function connectionFrom(o: ClientOptions): SiteConnection {
+  if (o.code !== undefined) {
+    const c = readConnectionCode(o.code);
+    if (!c)
+      throw new Error(
+        "SiteWarden: the connection code isn't valid. Copy all of it again from your site's Connect page.",
+      );
+    return c;
+  }
+  if (!PUBLIC_KEY_RE.test(o.siteKey ?? ""))
+    throw new Error("SiteWarden: siteKey must be a pk_live_ key");
+  if (!SECRET_KEY_RE.test(o.secretKey ?? ""))
+    throw new Error("SiteWarden: secretKey must be an sk_live_ key");
+  const endpoint = ingestOrigin(o.endpoint ?? "");
+  if (!endpoint) throw new Error("SiteWarden: endpoint must be an https address");
+  return { endpoint, siteKey: o.siteKey ?? "", secretKey: o.secretKey ?? "" };
+}
+
 /**
  * Batches events and posts them signed (SPEC §6 Method 4): every 5 seconds or
  * 50 events, with a bounded queue so an outage never grows the customer's
- * memory. Oldest events are dropped first, and counted.
+ * memory. Oldest events are dropped first, and counted. Repeats of a routine
+ * request wait as one event with a count.
  */
 export class IngestClient {
   private queue: ServerEvent[] = [];
+  private routine = new Folder();
+  private readonly connection: SiteConnection;
   private timer: ReturnType<typeof setInterval> | null = null;
   private inFlight: Promise<void> | null = null;
   private signingKey: Promise<string>;
-  private readonly opts: Required<Omit<ClientOptions, "onError">> & Pick<ClientOptions, "onError">;
+  private readonly opts: Required<
+    Pick<ClientOptions, "flushIntervalMs" | "maxBatch" | "maxQueue" | "fetch">
+  > &
+    Pick<ClientOptions, "onError">;
   readonly stats: ClientStats = { queued: 0, sent: 0, dropped: 0, failed: 0 };
 
   constructor(options: ClientOptions) {
-    if (!/^pk_live_[0-9a-f]{24}$/.test(options.siteKey))
-      throw new Error("siteKey must be a pk_live_ key");
-    if (!options.secretKey?.startsWith("sk_live_"))
-      throw new Error("secretKey must be an sk_live_ key");
-    const endpoint = new URL(options.endpoint);
-    if (
-      endpoint.protocol !== "https:" &&
-      endpoint.hostname !== "127.0.0.1" &&
-      endpoint.hostname !== "localhost"
-    )
-      throw new Error("endpoint must use https");
+    this.connection = connectionFrom(options);
     this.opts = {
       ...DEFAULTS,
-      fetch: globalThis.fetch.bind(globalThis),
-      ...options,
+      ...(options.flushIntervalMs ? { flushIntervalMs: options.flushIntervalMs } : {}),
+      ...(options.maxQueue ? { maxQueue: options.maxQueue } : {}),
+      fetch: options.fetch ?? globalThis.fetch.bind(globalThis),
+      onError: options.onError,
       maxBatch: Math.min(options.maxBatch ?? DEFAULTS.maxBatch, INGEST_LIMITS.eventsMaxCount),
-      endpoint: endpoint.origin,
     };
-    this.signingKey = sha256Hex(options.secretKey);
+    this.signingKey = sha256Hex(this.connection.secretKey);
   }
 
   /** The key used for signatures and identifier hashes (SHA-256 of the secret). */
@@ -64,14 +92,19 @@ export class IngestClient {
   }
 
   push(event: ServerEvent): void {
+    if (needsDetail(event)) this.enqueue(event);
+    else this.routine.add(event);
+    this.stats.queued = this.queue.length + this.routine.size;
+    if (this.stats.queued >= this.opts.maxBatch) void this.flush();
+    else this.startTimer();
+  }
+
+  private enqueue(event: ServerEvent): void {
     if (this.queue.length >= this.opts.maxQueue) {
       this.queue.shift();
       this.stats.dropped += 1;
     }
     this.queue.push(event);
-    this.stats.queued = this.queue.length;
-    if (this.queue.length >= this.opts.maxBatch) void this.flush();
-    else this.startTimer();
   }
 
   private startTimer(): void {
@@ -84,6 +117,10 @@ export class IngestClient {
   /** Sends everything queued. Safe to call at any time; one send at a time. */
   async flush(): Promise<void> {
     while (this.inFlight) await this.inFlight;
+    if (this.routine.size) {
+      for (const e of this.routine.drain()) this.enqueue(e);
+      this.queue.sort((a, b) => a.ts - b.ts);
+    }
     if (this.queue.length === 0) {
       if (this.timer) clearInterval(this.timer);
       this.timer = null;
@@ -101,11 +138,11 @@ export class IngestClient {
     const timestamp = String(Date.now());
     try {
       const signature = await hmacHex(await this.signingKey, `${timestamp}.${body}`);
-      const res = await this.opts.fetch(`${this.opts.endpoint}/v1/events`, {
+      const res = await this.opts.fetch(`${this.connection.endpoint}/v1/events`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "x-site-key": this.opts.siteKey,
+          "x-site-key": this.connection.siteKey,
           "x-timestamp": timestamp,
           "x-signature": signature,
         },

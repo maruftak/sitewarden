@@ -1,8 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
-import type { ServerEvent } from "@soc/shared";
+import { Folder, type ServerEvent } from "@soc/shared";
 import type { Env } from "./index.ts";
 import { isUrgent, loginPaths } from "./events.ts";
-import { Folder } from "./fold.ts";
 import { sendConfig, sendEvents } from "./send.ts";
 
 const URGENT_INTERVAL_MS = 10_000;

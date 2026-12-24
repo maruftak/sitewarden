@@ -3,9 +3,8 @@
  * per batch keeps the customer well inside their free plan; a timer after the
  * response makes sure the last visitor of a quiet hour is reported too.
  */
-import type { ServerEvent } from "@soc/shared";
+import { Folder, type ServerEvent } from "@soc/shared";
 import { isUrgent, loginPaths } from "./events.ts";
-import { Folder } from "./fold.ts";
 import type { Env } from "./index.ts";
 import { sendConfig, sendEvents } from "./send.ts";
 

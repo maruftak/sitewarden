@@ -7,12 +7,11 @@ import {
 } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { eventBatchSchema, type ServerEvent } from "@soc/shared";
+import { bucketKey, eventBatchSchema, Folder, type ServerEvent } from "@soc/shared";
 import { verifySignature } from "../../../apps/ingest/src/lib/signature.ts";
 import worker, { resetStatus, STATUS_PATH, type Env } from "../src/index.ts";
 import { resetLocal, WAIT_MS } from "../src/local.ts";
-import { bucketKey, isUrgent, loginPaths, requestEvent } from "../src/events.ts";
-import { Folder } from "../src/fold.ts";
+import { isUrgent, loginPaths, requestEvent } from "../src/events.ts";
 import { checkConnection, sendConfig } from "../src/send.ts";
 
 interface Sent {
@@ -431,6 +430,8 @@ describe("what counts as urgent", () => {
     [{ query: "id=1%27%20OR%201=1" }, true],
     [{ query: "file=../../etc/passwd" }, true],
     [{ query: "bad=%E0%A4%A" }, false],
+    [{ query: "id=1+OR+1=1" }, true],
+    [{ path: "/item/1%27%20or%201=1" }, true],
     [{ ua: "Nuclei - Open-source project" }, true],
     [{ path: "/administrator" }, false],
     [{ query: "page=2&sort=price" }, false],

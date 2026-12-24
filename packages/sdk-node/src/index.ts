@@ -1,18 +1,27 @@
 /**
  * Server SDK for Node.js (SPEC §6 Method 4): Express, Fastify and Next.js.
  *
- *   const monitor = createMonitor({ siteKey, secretKey, endpoint });
+ *   const monitor = createMonitor({ code: process.env.SITEWARDEN_CODE });
  *   app.use(monitor.express());
  *   monitor.auth({ type: "login.failure", identifier: email, reason: "bad_password", req });
  */
 import type { ServerEvent, ServerEventType } from "@soc/shared";
 import { IngestClient, type ClientOptions, type ClientStats } from "./client.ts";
 import { hashIdentifier, maskIdentifier } from "./identity.ts";
-import { describeRequest, header, type RequestLike } from "./request.ts";
+import { clientIp, describeRequest, header, type RequestLike } from "./request.ts";
 
-export type { ClientOptions as MonitorOptions } from "./client.ts";
+export interface MonitorOptions extends ClientOptions {
+  /** Your own login pages, if they aren't called /login, /signin or /wp-login.php. */
+  loginPaths?: string[];
+  /**
+   * How to read the visitor's address, for setups the default can't know
+   * (say, a CDN that sets its own header). Return only what you can trust.
+   */
+  clientIp?: (req: RequestLike) => string;
+}
 export type { RequestLike } from "./request.ts";
 export { maskIdentifier } from "./identity.ts";
+export { clientIp };
 
 export type AuthType =
   "login.success" | "login.failure" | "logout" | "password_reset" | "mfa.failure";
@@ -38,17 +47,26 @@ interface FastifyLike {
     name: "onResponse",
     fn: (
       request: RequestLike & { raw?: RequestLike },
-      reply: { statusCode: number; elapsedTime?: number },
+      reply: {
+        statusCode: number;
+        elapsedTime?: number;
+        getHeader?: (name: string) => unknown;
+      },
     ) => Promise<void>,
   ): unknown;
 }
 
 export interface Monitor {
+  /** False when it wasn't given a usable connection: every call then does nothing. */
+  readonly enabled: boolean;
   /** Records one finished request. Adapters call this for you. */
-  request(req: RequestLike, outcome: { status: number; durationMs: number; bytes?: number }): void;
+  request(
+    req: RequestLike,
+    outcome: { status: number; durationMs: number; bytes?: number; contentType?: string },
+  ): void;
   auth(input: AuthInput): void;
   event(type: OtherType, input?: { req?: RequestLike; reason?: string; identifier?: string }): void;
-  /** Express/Connect middleware. */
+  /** Express/Connect middleware. Add it before your routes. */
   express(): (req: RequestLike, res: NodeResponse, next: () => void) => void;
   /** Fastify plugin (register with fastify.register). */
   fastify(): (instance: FastifyLike, _opts: unknown, done: () => void) => void;
@@ -59,8 +77,42 @@ export interface Monitor {
   stats(): ClientStats;
 }
 
-export function createMonitor(options: ClientOptions): Monitor {
-  const client = new IngestClient(options);
+/** "text/html" from whatever a framework's getHeader returns. */
+const mediaType = (v: unknown) =>
+  typeof v === "string" ? v.split(";", 1)[0]?.trim().slice(0, 64) || undefined : undefined;
+
+/** Has the shape of a monitor and does nothing. */
+function disabled(): Monitor {
+  const nothing = () => undefined;
+  return {
+    enabled: false,
+    request: nothing,
+    auth: nothing,
+    event: nothing,
+    express: () => (_req, _res, next) => next(),
+    fastify: () => (_instance, _opts, done) => done(),
+    next: nothing,
+    flush: async () => undefined,
+    close: async () => undefined,
+    stats: () => ({ queued: 0, sent: 0, dropped: 0, failed: 0 }),
+  };
+}
+
+/**
+ * Never throws: a missing or mistyped connection code must not stop your app
+ * from starting. It says so once and monitoring stays off (`enabled` tells).
+ */
+export function createMonitor(options: MonitorOptions): Monitor {
+  let client: IngestClient;
+  try {
+    client = new IngestClient(options);
+  } catch (err) {
+    const problem = err instanceof Error ? err : new Error(String(err));
+    if (options.onError) options.onError(problem);
+    else console.warn(`${problem.message} Monitoring is off.`);
+    return disabled();
+  }
+  const logins = new Set((options.loginPaths ?? []).map((p) => p.toLowerCase()));
   const safe = (fn: () => void) => {
     try {
       fn();
@@ -68,6 +120,15 @@ export function createMonitor(options: ClientOptions): Monitor {
       options.onError?.(err instanceof Error ? err : new Error(String(err)));
     }
   };
+
+  const isLoginPage = (req: RequestLike) =>
+    logins.size > 0 &&
+    logins.has(
+      (req.originalUrl ?? req.url ?? "/")
+        .split(/[?#]/, 1)[0]
+        ?.replace(/(.)\/+$/, "$1")
+        .toLowerCase() ?? "",
+    );
 
   async function identity(identifier: string | undefined) {
     if (!identifier) return {};
@@ -92,7 +153,7 @@ export function createMonitor(options: ClientOptions): Monitor {
     identifier?: string,
   ) {
     const ts = Date.now();
-    const base = req ? describeRequest(req) : { ip: "unknown" };
+    const base = req ? describeRequest(req, options.clientIp) : { ip: "unknown" };
     const id = identity(identifier);
     // Handled below, after the events before it; this only marks it as handled.
     id.catch(() => undefined);
@@ -113,12 +174,15 @@ export function createMonitor(options: ClientOptions): Monitor {
   }
 
   const monitor: Monitor = {
+    enabled: true,
     request(req, outcome) {
       safe(() =>
         emit("request", req, {
           status: outcome.status,
           durationMs: Math.max(0, Math.round(outcome.durationMs * 10) / 10),
           bytes: outcome.bytes,
+          contentType: outcome.contentType,
+          loginPage: isLoginPage(req) || undefined,
         }),
       );
     },
@@ -147,6 +211,7 @@ export function createMonitor(options: ClientOptions): Monitor {
             status: res.statusCode,
             durationMs: performance.now() - start,
             bytes: Number.isFinite(len) ? len : undefined,
+            contentType: mediaType(res.getHeader?.("content-type")),
           });
         };
         res.once("finish", finish);
@@ -157,10 +222,25 @@ export function createMonitor(options: ClientOptions): Monitor {
     fastify() {
       return (instance, _opts, done) => {
         instance.addHook("onResponse", async (request, reply) => {
-          monitor.request(request.raw ?? request, {
-            status: reply.statusCode,
-            durationMs: reply.elapsedTime ?? 0,
-          });
+          const { raw } = request;
+          monitor.request(
+            raw
+              ? {
+                  method: raw.method,
+                  url: raw.url,
+                  headers: raw.headers,
+                  socket: raw.socket,
+                  // Worked out by Fastify when "trustProxy" is on.
+                  ip: request.ip,
+                  ips: request.ips,
+                }
+              : request,
+            {
+              status: reply.statusCode,
+              durationMs: reply.elapsedTime ?? 0,
+              contentType: mediaType(reply.getHeader?.("content-type")),
+            },
+          );
         });
         done();
       };

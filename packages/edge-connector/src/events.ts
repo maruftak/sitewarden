@@ -1,5 +1,5 @@
 import { classifyBot } from "@soc/detections";
-import { redactQuery, truncateUtf8, type ServerEvent } from "@soc/shared";
+import { needsDetail, redactQuery, truncateUtf8, type ServerEvent } from "@soc/shared";
 
 /** Cloudflare's view of the visitor, forwarded so the platform needn't look the IP up. */
 export interface CfInfo {
@@ -45,10 +45,6 @@ export function requestEvent(
   };
 }
 
-const SUSPICIOUS_QUERY =
-  /['"<>;(){}`$\\]|\.\.|%2e%2e|%27|%22|%3c|%3e|%00|union\s|select\s|<script|jndi:/i;
-const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-
 export function loginPaths(raw: string | undefined): string[] {
   return (raw ?? "")
     .split(",")
@@ -62,25 +58,10 @@ export function loginPaths(raw: string | undefined): string[] {
  * traffic, folded into counts before it leaves (ADR 0004 §4).
  */
 export function isUrgent(e: ServerEvent, logins: readonly string[]): boolean {
-  if (e.type !== "request") return e.type !== "pageview";
-  if ((e.status ?? 0) >= 400) return true;
-  if (!SAFE_METHODS.has((e.method ?? "GET").toUpperCase())) return true;
+  if (e.type === "pageview") return false;
+  if (needsDetail(e)) return true;
   const path = (e.path ?? "/").toLowerCase();
   if (logins.some((p) => path === p.toLowerCase() || path.startsWith(`${p.toLowerCase()}/`)))
     return true;
-  if (e.query && SUSPICIOUS_QUERY.test(decodeSafe(e.query))) return true;
   return classifyBot({ userAgent: e.ua, asn: e.asn }) === "scanner";
-}
-
-function decodeSafe(s: string): string {
-  try {
-    return `${s} ${decodeURIComponent(s)}`;
-  } catch {
-    return s;
-  }
-}
-
-/** Routine requests that share these fields become one event with a count. */
-export function bucketKey(e: ServerEvent): string {
-  return [e.ip, e.method, e.path, e.status, e.ua, e.country, e.asn].join("|");
 }

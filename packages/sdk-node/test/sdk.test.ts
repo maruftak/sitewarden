@@ -1,14 +1,19 @@
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { eventBatchSchema } from "@soc/shared";
+import { connectionCode, eventBatchSchema } from "@soc/shared";
 import { verifySignature } from "../../../apps/ingest/src/lib/signature.ts";
-import { createMonitor, maskIdentifier, type MonitorOptions } from "../src/index.ts";
+import {
+  createMonitor,
+  maskIdentifier,
+  type MonitorOptions,
+  type RequestLike,
+} from "../src/index.ts";
 import { IngestClient } from "../src/client.ts";
 import { sha256Hex } from "../src/crypto.ts";
 import { hashIdentifier } from "../src/identity.ts";
 
 const SITE_KEY = `pk_live_${"ab".repeat(12)}`;
-const SECRET = "sk_live_test-secret";
+const SECRET = "sk_live_test-secret-0123456789";
 
 interface Sent {
   url: string;
@@ -57,6 +62,7 @@ describe("contract with the ingest Worker", () => {
           "cf-connecting-ip": "203.0.113.4",
           "cf-ipcountry": "NL",
         },
+        socket: { remoteAddress: "104.16.0.1" },
       },
     });
     await m.flush();
@@ -182,10 +188,9 @@ describe("ordering", () => {
     m.auth({ type: "login.success", identifier: "c@shop.example", req });
     await m.flush();
     const sent = events(ingest.sent[0] as Sent);
-    expect(sent.map((e) => e.type)).toEqual([
+    expect(sent.map((e) => e.type).filter((t) => t !== "request")).toEqual([
       "auth.login.failure",
       "auth.login.failure",
-      "request",
       "auth.login.success",
     ]);
     // Each keeps the time it happened, not the time hashing finished.
@@ -194,25 +199,149 @@ describe("ordering", () => {
 });
 
 describe("configuration", () => {
+  const good = { siteKey: SITE_KEY, secretKey: SECRET, endpoint: "https://in.example.com" };
+
   test.each([
     [{ siteKey: "sk_live_x" }, "siteKey"],
     [{ secretKey: "pk_live_x" }, "secretKey"],
     [{ endpoint: "http://in.example.com" }, "https"],
-  ])("rejects %o", (bad, message) => {
-    expect(() =>
-      createMonitor({
-        siteKey: SITE_KEY,
-        secretKey: SECRET,
-        endpoint: "https://in.example.com",
-        ...bad,
-      }),
-    ).toThrow(message);
+    [{ code: "sw1.nonsense" }, "connection code"],
+  ])("%o turns monitoring off and says why; the app still starts", (bad, message) => {
+    const onError = vi.fn();
+    const m = createMonitor({ ...good, ...bad, onError });
+    expect(m.enabled).toBe(false);
+    expect(onError.mock.calls[0]?.[0].message).toContain(message);
+    const next = vi.fn();
+    m.express()(
+      { url: "/", headers: {} },
+      Object.assign(new EventEmitter(), { statusCode: 200 }),
+      next,
+    );
+    m.fastify()({ addHook: vi.fn() }, {}, next);
+    m.auth({ type: "login.failure" });
+    expect(next).toHaveBeenCalledTimes(2);
+  });
+
+  test("without an error handler the reason goes to the console, once", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const m = createMonitor({ code: "" });
+    m.request({ url: "/", headers: {} }, { status: 200, durationMs: 1 });
+    m.event("app.error");
+    m.next(new Request("https://shop.example/"));
+    await m.flush();
+    await m.close();
+    expect(m.stats()).toEqual({ queued: 0, sent: 0, dropped: 0, failed: 0 });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain("Monitoring is off");
+    warn.mockRestore();
+  });
+
+  test("one connection code replaces the three settings", async () => {
+    const ingest = fakeIngest();
+    const m = createMonitor({ code: connectionCode(good), fetch: ingest.fetch });
+    expect(m.enabled).toBe(true);
+    m.event("app.error");
+    await m.flush();
+    expect(ingest.sent[0]?.url).toBe("https://in.example.com/v1/events");
+    expect(ingest.sent[0]?.headers.get("x-site-key")).toBe(SITE_KEY);
   });
 
   test("allows plain http to a local ingest for development", () => {
-    expect(() =>
-      createMonitor({ siteKey: SITE_KEY, secretKey: SECRET, endpoint: "http://127.0.0.1:8788" }),
-    ).not.toThrow();
+    expect(createMonitor({ ...good, endpoint: "http://127.0.0.1:8788" }).enabled).toBe(true);
+  });
+});
+
+describe("whose request it was", () => {
+  const seen = async (req: RequestLike, extra: Partial<MonitorOptions> = {}) => {
+    const ingest = fakeIngest();
+    const m = monitorWith(ingest, extra);
+    m.request(req, { status: 200, durationMs: 1 });
+    await m.flush();
+    return events(ingest.sent[0] as Sent)[0]?.ip;
+  };
+  const forged = { "cf-connecting-ip": "8.8.8.8", "x-forwarded-for": "8.8.4.4" };
+
+  test("forged headers on a direct connection change nothing", async () => {
+    const socket = { remoteAddress: "203.0.113.7" };
+    expect(await seen({ url: "/", headers: forged, socket, ip: "203.0.113.7" })).toBe(
+      "203.0.113.7",
+    );
+  });
+
+  test("Express's own answer is used when it was told to trust a proxy", async () => {
+    const socket = { remoteAddress: "127.0.0.1" };
+    expect(
+      await seen({ url: "/", headers: forged, socket, ip: "198.51.100.4", ips: ["198.51.100.4"] }),
+    ).toBe("198.51.100.4");
+  });
+
+  test("behind Cloudflare its header counts", async () => {
+    const socket = { remoteAddress: "104.16.1.1" };
+    expect(await seen({ url: "/", headers: forged, socket })).toBe("8.8.8.8");
+  });
+
+  test("a country header counts only when Cloudflare sent it", async () => {
+    const country = async (remoteAddress: string) => {
+      const ingest = fakeIngest();
+      const m = monitorWith(ingest);
+      m.request(
+        { url: "/", headers: { "cf-ipcountry": "TR" }, socket: { remoteAddress } },
+        { status: 200, durationMs: 1 },
+      );
+      await m.flush();
+      return events(ingest.sent[0] as Sent)[0]?.country;
+    };
+    expect(await country("104.16.1.1")).toBe("TR");
+    expect(await country("203.0.113.7")).toBeUndefined();
+  });
+
+  test("your own function decides for unusual setups", async () => {
+    expect(
+      await seen(
+        { url: "/", headers: { "fastly-client-ip": "192.0.2.8" } },
+        { clientIp: (r) => String((r.headers as Record<string, string>)["fastly-client-ip"]) },
+      ),
+    ).toBe("192.0.2.8");
+  });
+});
+
+describe("what a request says", () => {
+  const report = async (req: RequestLike, times = 1, extra: Partial<MonitorOptions> = {}) => {
+    const ingest = fakeIngest();
+    const m = monitorWith(ingest, extra);
+    for (let i = 0; i < times; i++)
+      m.request(req, { status: 200, durationMs: 1, contentType: "text/html" });
+    await m.flush();
+    return events(ingest.sent[0] as Sent);
+  };
+
+  test("repeats of a routine page are one event with a count", async () => {
+    const all = await report({ url: "/menu?table=4", headers: {}, ip: "203.0.113.7" }, 5);
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ path: "/menu", count: 5, contentType: "text/html" });
+    expect(all[0]?.query).toBeUndefined();
+  });
+
+  test("an attack is kept whole, dots and all", async () => {
+    const all = await report({ url: "/a/../../etc/passwd?f=..%2f..%2f", headers: {} }, 2);
+    expect(all).toHaveLength(2);
+    expect(all[0]).toMatchObject({ path: "/a/../../etc/passwd", query: "f=..%2f..%2f" });
+  });
+
+  test.each([
+    ["https://shop.example/menu?x=1#top", "/menu"],
+    ["/menu#top?x", "/menu"],
+    ["https://shop.example", "/"],
+    ["//double/slash", "//double/slash"],
+  ])("%s is %s", async (url, path) => {
+    expect((await report({ url, headers: {} }))[0]?.path).toBe(path);
+  });
+
+  test("your own login page is marked as one", async () => {
+    const [e] = await report({ url: "/Members/Enter/?x=1", headers: {} }, 1, {
+      loginPaths: ["/members/enter"],
+    });
+    expect(e?.loginPage).toBe(true);
   });
 });
 
@@ -222,7 +351,8 @@ describe("framework adapters", () => {
     const m = monitorWith(ingest);
     const res = Object.assign(new EventEmitter(), {
       statusCode: 404,
-      getHeader: (n: string) => (n === "content-length" ? "512" : undefined),
+      getHeader: (n: string) =>
+        ({ "content-length": "512", "content-type": "text/html; charset=utf-8" })[n],
     });
     const next = vi.fn();
     m.express()(
@@ -247,6 +377,7 @@ describe("framework adapters", () => {
       path: "/wp-admin",
       status: 404,
       bytes: 512,
+      contentType: "text/html",
     });
     expect(all[0]?.durationMs).toBeGreaterThanOrEqual(0);
   });
@@ -284,7 +415,7 @@ describe("framework adapters", () => {
     const waits: Promise<unknown>[] = [];
     m.next(
       new Request("https://shop.example/menu?email=a@b.c", {
-        headers: { "cf-connecting-ip": "203.0.113.2" },
+        headers: { "x-forwarded-for": "203.0.113.2", "cf-connecting-ip": "8.8.8.8" },
       }),
       { waitUntil: (p) => void waits.push(p) },
     );
