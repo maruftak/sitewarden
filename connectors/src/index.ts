@@ -1,7 +1,8 @@
 /**
  * Everything people download to connect a website, built from this repository:
- * the Cloudflare Worker, the WordPress plugin and the Node.js package. The
- * dashboard serves them at /connectors/, next to a list of their checksums.
+ * the Cloudflare Worker, the WordPress plugin, the Node.js package and the
+ * server agent. The dashboard serves them at /connectors/, next to a list of
+ * their checksums.
  */
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -107,6 +108,13 @@ export function wordpressPlugin(): { version: string; zip: Buffer } {
   return { version, zip: zip(folder(dir, "sitewarden")) };
 }
 
+export function serverAgent(): { version: string; source: Buffer } {
+  const source = read("server", "sitewarden-agent.py");
+  const version = /^VERSION = "(\S+)"$/m.exec(source.toString("utf8"))?.[1];
+  if (!version) throw new Error("The server agent has no version");
+  return { version, source };
+}
+
 /** The committed copy the "Deploy to Cloudflare" button uses must match the source. */
 export const CLOUDFLARE_COPY = path.join(ROOT, "cloudflare", "worker.js");
 
@@ -120,6 +128,7 @@ export async function buildConnectors(): Promise<Connectors> {
   const cloudflareVersion = versionOf(ROOT, "cloudflare");
   const wordpress = wordpressPlugin();
   const node = await nodePackage();
+  const agent = serverAgent();
   const manifest: Manifest = {
     wordpress: add("sitewarden-wordpress.zip", wordpress.version, wordpress.zip),
     worker: add(
@@ -128,6 +137,7 @@ export async function buildConnectors(): Promise<Connectors> {
       text(await cloudflareWorker(cloudflareVersion)),
     ),
     node: add("sitewarden-node.tgz", node.version, node.tgz),
+    agent: add("sitewarden-agent.py", agent.version, agent.source),
   };
   files.set("manifest.json", text(`${JSON.stringify(manifest, null, 2)}\n`));
   return { manifest, files };

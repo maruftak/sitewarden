@@ -23,18 +23,20 @@ import {
   CloudflareGuide,
   hasIngest,
   NodeGuide,
+  ServerGuide,
   SnippetGuide,
   WordPressGuide,
 } from "./connect-guides.tsx";
 import { OtherProof } from "./verify-panel.tsx";
 
-type Platform = "wordpress" | "cloudflare" | "builder" | "node" | "other";
+type Platform = "wordpress" | "cloudflare" | "builder" | "node" | "server" | "other";
 
 /** The connection each guide sets up, as GET …/traffic/status calls it. */
 const SOURCE_OF: Record<Platform, string> = {
   wordpress: "wordpress",
   cloudflare: "edge",
   node: "sdk",
+  server: "logs",
   builder: "snippet",
   other: "snippet",
 };
@@ -52,6 +54,7 @@ const PLATFORMS: { id: Platform; label: string; hint: string }[] = [
     hint: "Website builders",
   },
   { id: "node", label: "Node.js or Next.js", hint: "You or your developer can change the code" },
+  { id: "server", label: "My own server", hint: "You can log in to it. Nginx, Apache or Caddy" },
   { id: "other", label: "Something else, or not sure", hint: "Start with the snippet" },
 ];
 
@@ -187,6 +190,7 @@ function Guide({
     wordpress: <WordPressGuide code={code} />,
     cloudflare: <CloudflareGuide site={site} code={code} />,
     node: <NodeGuide code={code} />,
+    server: <ServerGuide site={site} code={code} />,
     builder: <SnippetGuide site={site} builder />,
     other: <SnippetGuide site={site} builder={false} />,
   };
@@ -226,6 +230,7 @@ const COVERAGE = [
   ["WordPress plugin", "Yes", "Yes", "Yes", "Yes"],
   ["Cloudflare connector", "Yes", "Yes", "Yes", "On your login page"],
   ["Node.js package", "Yes", "Yes", "Yes", "Yes, once you add one line"],
+  ["Server agent", "Yes", "Yes", "Yes", "On your login page"],
   ["Snippet", "Yes", "Some", "No", "No"],
 ] as const;
 

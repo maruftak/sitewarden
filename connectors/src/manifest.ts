@@ -11,4 +11,5 @@ export interface Manifest {
   wordpress: Download;
   worker: Download;
   node: Download;
+  agent: Download;
 }

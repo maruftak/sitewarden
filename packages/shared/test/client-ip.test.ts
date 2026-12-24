@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { inRange, parseIp, visitor } from "../src/client-ip.ts";
+import { inRange, isVisitorAddress, parseIp, visitor } from "../src/client-ip.ts";
 import vectors from "./vectors/client-ip.json" with { type: "json" };
 
 describe("the visitor's address", () => {
@@ -31,4 +31,18 @@ describe("addresses", () => {
     expect(has("10.0.0.1", "::/0")).toBe(false);
     expect(has("10.0.0.1", "nonsense")).toBe(false);
   });
+});
+
+test.each([
+  ["203.0.113.7", true],
+  ["2001:db8::1", true],
+  ["unknown", false],
+  ["", false],
+  ["127.0.0.1", false],
+  ["172.17.0.1", false],
+  ["::ffff:10.0.0.1", false],
+  ["104.16.0.1", false],
+  ["2a06:98c0:3600::103", false],
+])("%s stands for one visitor: %s", (ip, one) => {
+  expect(isVisitorAddress(ip)).toBe(one);
 });

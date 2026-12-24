@@ -404,6 +404,28 @@ describe("web and rate rules", () => {
   });
 });
 
+describe("visitors who all look the same", () => {
+  test.each(["unknown", "127.0.0.1", "172.17.0.1", "104.16.0.1"])(
+    "behind %s nobody is called a flood, a guesser or an intruder",
+    async (ip) => {
+      tick(HOUR);
+      const d = detector();
+      const busy = await feed(d, [
+        ...times(400, (i) => ev({ ip, ts: now() + i * 10, path: `/p${i}`, status: 404 })),
+        ...times(30, (i) => fail({ ip, identifierHash: `acct-${i % 12}` })),
+        ev({ ip, ts: tick(), type: "auth.login.success", identifierHash: "acct-20" }),
+      ]);
+      expect(ids(busy)).toEqual([]);
+      // One account under attack is still recognised: that needs no address.
+      const guesses = await feed(
+        d,
+        times(10, () => fail({ ip, identifierHash: "acct-99" })),
+      );
+      expect(ids(guesses)).toEqual(["AUTH-001"]);
+    },
+  );
+});
+
 describe("settings", () => {
   test("a disabled rule never fires", async () => {
     const d = detector(new Map([["RATE-001", { enabled: false, params: {} }]]));

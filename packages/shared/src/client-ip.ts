@@ -120,3 +120,12 @@ export function visitor({ remote, header }: Connection): Visitor {
   const bytes = parseIp(real);
   return direct(bytes && !isLocal(bytes) ? tidy(real, bytes) : tidy(remote, peer));
 }
+
+/**
+ * Whether an address stands for one visitor. "unknown" and proxies don't:
+ * everybody behind them looks the same, so nothing may be counted per address.
+ */
+export function isVisitorAddress(ip: string): boolean {
+  const bytes = parseIp(ip);
+  return bytes !== null && !isLocal(bytes) && !isCloudflare(bytes);
+}

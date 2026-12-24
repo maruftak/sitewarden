@@ -163,6 +163,37 @@ export function NodeGuide({ code }: { code: ReactNode }) {
   );
 }
 
+export function ServerGuide({ site, code }: { site: Site; code: ReactNode }) {
+  const { file } = __CONNECTORS__.agent;
+  return (
+    <>
+      <Step title="Get the agent onto your server">
+        <p>
+          It's one file that reads your web server's access log: Nginx, Apache or Caddy, on any
+          Linux server with Python 3. Log in to the server and run:
+        </p>
+        <CopyField
+          label="On your server"
+          value={`curl -fsSLO ${window.location.origin}/connectors/${file}`}
+        />
+        <DownloadLink item={__CONNECTORS__.agent}>Or download it here</DownloadLink>
+      </Step>
+      <Step title="Install it">
+        <CopyField
+          label="Install"
+          value={`sudo python3 ${file} install --domain ${site.domainAscii}`}
+        />
+        <p>It finds your logs, asks which one is this website's, and asks for this code:</p>
+        {code}
+        <p>
+          It can also put a small file among your website's files, which proves that the website is
+          yours. After that it runs by itself, may only read, and starts with the server.
+        </p>
+      </Step>
+    </>
+  );
+}
+
 const BUILDERS =
   "Wix: Settings → Custom code → Add to head. Squarespace: Settings → Advanced → Code injection → Header. Shopify: Online store → Themes → Edit code → theme.liquid, before </head>. Webflow: Site settings → Custom code → Head code.";
 

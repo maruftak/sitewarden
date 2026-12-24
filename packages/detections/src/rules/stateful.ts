@@ -4,6 +4,7 @@
  * Durable Object. Windows are in memory and bounded; login history for
  * AUTH-005/006 is persisted through the History interface.
  */
+import { isVisitorAddress } from "@soc/shared";
 import { countryDistanceKm } from "../data/geo.ts";
 import { RULE_BY_ID } from "./catalogue.ts";
 import { adminPath, isLoginAttempt } from "./signatures.ts";
@@ -84,6 +85,8 @@ const distinct = (list: Entry[], f: (x: Entry) => string | undefined) =>
 
 interface Threshold {
   id: string;
+  /** Counts what one address does, so it needs an address that stands for one visitor. */
+  perVisitor?: boolean;
   applies(e: DetectionEvent): boolean;
   key(e: DetectionEvent): string | null;
   entry(e: DetectionEvent, windowMs: number): Omit<Entry, "ts">;
@@ -130,6 +133,7 @@ const THRESHOLDS: readonly Threshold[] = [
   {
     id: "AUTH-002",
     applies: failure,
+    perVisitor: true,
     key: (e) => e.ip,
     entry: (e) => ({ n: 1, d: e.identifierHash ?? e.identifierHint ?? "" }),
     fires: (l, p) => sum(l) >= (p.count ?? 20) && distinct(l, (x) => x.d) >= (p.distinct ?? 10),
@@ -189,6 +193,7 @@ const THRESHOLDS: readonly Threshold[] = [
     // Needs no login events: works from traffic alone (edge connector, logs).
     id: "AUTH-010",
     applies: isLoginAttempt,
+    perVisitor: true,
     key: (e) => e.ip,
     entry: (e, w) => ({ n: requestsInWindow(e, w) }),
     fires: (l, p) => sum(l) >= (p.count ?? 20),
@@ -203,6 +208,7 @@ const THRESHOLDS: readonly Threshold[] = [
   {
     id: "WEB-008",
     applies: (e) => request(e) && adminPath(e) !== null,
+    perVisitor: true,
     key: (e) => e.ip,
     entry: (e, w) => ({ n: requestsInWindow(e, w), d: adminPath(e) ?? undefined }),
     fires: (l, p) => distinct(l, (x) => x.d) >= (p.distinct ?? 5),
@@ -216,6 +222,7 @@ const THRESHOLDS: readonly Threshold[] = [
   {
     id: "WEB-010",
     applies: (e) => request(e) && e.status === 404,
+    perVisitor: true,
     key: (e) => e.ip,
     entry: (e, w) => ({ n: requestsInWindow(e, w) }),
     fires: (l, p) => sum(l) >= (p.count ?? 50),
@@ -232,6 +239,7 @@ const THRESHOLDS: readonly Threshold[] = [
       request(e) &&
       (e.method ?? "").toUpperCase() === "POST" &&
       /\/xmlrpc\.php$/i.test(e.path ?? ""),
+    perVisitor: true,
     key: (e) => e.ip,
     entry: (e, w) => ({ n: requestsInWindow(e, w) }),
     fires: (l, p) => sum(l) >= (p.count ?? 10),
@@ -245,6 +253,7 @@ const THRESHOLDS: readonly Threshold[] = [
   {
     id: "RATE-001",
     applies: request,
+    perVisitor: true,
     key: (e) => e.ip,
     entry: (e, w) => ({ n: requestsInWindow(e, w) }),
     fires: (l, p) => sum(l) >= (p.count ?? 300),
@@ -284,6 +293,7 @@ const THRESHOLDS: readonly Threshold[] = [
     id: "BOT-001",
     applies: (e) =>
       request(e) && SCRAPER_CLASSES.has(e.bot) && (e.method ?? "GET").toUpperCase() === "GET",
+    perVisitor: true,
     key: (e) => e.ip,
     entry: (e, w) => ({ n: requestsInWindow(e, w) }),
     fires: (l, p) => sum(l) >= (p.count ?? 60),
@@ -343,8 +353,10 @@ export class StatefulDetector {
 
   async process(e: DetectionEvent): Promise<Match[]> {
     const matches: Match[] = [];
+    // Behind a proxy we don't know, a whole website's visitors share one address.
+    const oneVisitor = isVisitorAddress(e.ip);
     for (const t of THRESHOLDS) {
-      if (!this.enabled(t.id) || !t.applies(e)) continue;
+      if (!this.enabled(t.id) || !t.applies(e) || (t.perVisitor && !oneVisitor)) continue;
       const key = t.key(e);
       if (key === null) continue;
       const p = this.params(t.id);
@@ -363,20 +375,20 @@ export class StatefulDetector {
         facts: t.facts(e, list, p),
       });
     }
-    matches.push(...(await this.sequences(e)));
+    matches.push(...(await this.sequences(e, oneVisitor)));
     const anomaly = this.trackHour(e);
     if (anomaly) matches.push(anomaly);
     return matches;
   }
 
-  private async sequences(e: DetectionEvent): Promise<Match[]> {
+  private async sequences(e: DetectionEvent, oneVisitor: boolean): Promise<Match[]> {
     const out: Match[] = [];
     const p4 = this.params("AUTH-004");
     const failWindow = (p4.windowMinutes ?? 30) * 60_000;
-    if (failure(e)) this.windows.add(`fail|${e.ip}`, { ts: e.ts, n: 1 }, failWindow);
+    if (failure(e) && oneVisitor) this.windows.add(`fail|${e.ip}`, { ts: e.ts, n: 1 }, failWindow);
     if (e.type !== "auth.login.success") return out;
 
-    if (this.enabled("AUTH-004")) {
+    if (this.enabled("AUTH-004") && oneVisitor) {
       const failures = sum(this.windows.peek(`fail|${e.ip}`, e.ts, failWindow));
       if (failures >= (p4.failures ?? 5)) {
         out.push({

@@ -12,5 +12,8 @@
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@soc/shared": "workspace:*"
   }
 }
