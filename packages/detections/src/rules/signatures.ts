@@ -263,20 +263,32 @@ export function isLoginAttempt(e: DetectionEvent): boolean {
   return Boolean(e.loginPage) || LOGIN_PAGE.test(path);
 }
 
+/** Answers about the password itself. A firewall, a lock or a rate limit says nothing about it. */
+const WRONG_PASSWORD = new Set([400, 401, 422]);
+const TURNED_AWAY = new Set([...WRONG_PASSWORD, 403, 423, 429]);
+
+export function isWrongPassword(e: DetectionEvent): boolean {
+  return e.status !== undefined && WRONG_PASSWORD.has(e.status) && isLoginAttempt(e);
+}
+
 /**
  * What a login attempt's answer says about it, for connectors that only see
- * traffic (edge connector, server logs). WordPress shows the form again (200)
- * when a password is wrong and redirects when it's right; anywhere else only
- * an outright refusal is certain.
+ * traffic. WordPress shows the form again (200) when a password is wrong and
+ * redirects when it's right. Other sites differ: many answer 200 or a redirect
+ * either way, so there a login only counts as one when the same page told the
+ * same address before that its password was wrong (`toldWrong`).
  */
 export function loginOutcome(
   e: DetectionEvent,
+  toldWrong = false,
 ): "auth.login.success" | "auth.login.failure" | null {
   if (!isLoginAttempt(e) || e.status === undefined) return null;
-  if ([401, 403, 422, 429].includes(e.status)) return "auth.login.failure";
-  if (!/\/wp-login\.php$/.test(normalize(e.path ?? "/"))) return null;
-  if (e.status === 302) return "auth.login.success";
-  return e.status === 200 ? "auth.login.failure" : null;
+  if (TURNED_AWAY.has(e.status)) return "auth.login.failure";
+  if (/\/wp-login\.php$/.test(normalize(e.path ?? "/"))) {
+    if (e.status === 302) return "auth.login.success";
+    return e.status === 200 ? "auth.login.failure" : null;
+  }
+  return toldWrong && e.status >= 200 && e.status < 400 ? "auth.login.success" : null;
 }
 
 /** Admin paths for WEB-008, matched on the decoded path. */

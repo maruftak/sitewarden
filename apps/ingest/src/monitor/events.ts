@@ -1,6 +1,7 @@
 /** Turning signed server events into what the detection engine sees. */
 import {
   isHostingAsn,
+  isWrongPassword,
   loginOutcome,
   type BotClass,
   type DetectionEvent,
@@ -52,14 +53,33 @@ export function toDetectionEvent(
   };
 }
 
+/** How long a wrong password is remembered, to recognise the right one after it. */
+const TOLD_WRONG_MS = 60 * 60_000;
+const MAX_TOLD_WRONG = 5_000;
+
 /**
- * A sign-in read from traffic alone, for sites whose connector can't report
- * logins itself. Null when the request isn't one or its outcome isn't certain.
+ * Reads sign-ins from traffic alone, for sites that don't report logins
+ * themselves (the WordPress plugin does, and so can the Node package).
  */
-export function loginFromTraffic(e: DetectionEvent): DetectionEvent | null {
-  if (e.source !== "edge" && e.source !== "logs") return null;
-  const type = loginOutcome(e);
-  return type ? { ...e, type, query: undefined, reason: "seen on the login page" } : null;
+export class LoginReader {
+  /** Address and login page -> when that page last said "wrong password" to it. */
+  private toldWrong = new Map<string, number>();
+
+  /** Null when the request isn't a sign-in, or its outcome isn't certain. */
+  read(e: DetectionEvent): DetectionEvent | null {
+    if (e.source === "wordpress") return null;
+    const key = `${e.ip} ${e.path}`;
+    const type = loginOutcome(e, e.ts - (this.toldWrong.get(key) ?? 0) < TOLD_WRONG_MS);
+    if (isWrongPassword(e)) {
+      this.toldWrong.delete(key);
+      this.toldWrong.set(key, e.ts);
+      if (this.toldWrong.size > MAX_TOLD_WRONG) {
+        const oldest = this.toldWrong.keys().next().value;
+        if (oldest !== undefined) this.toldWrong.delete(oldest);
+      }
+    }
+    return type ? { ...e, type, query: undefined, reason: "seen on the login page" } : null;
+  }
 }
 
 /** Auth and admin events are stored even without a match (SPEC §8 step 7). */

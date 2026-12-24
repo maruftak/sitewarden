@@ -54,7 +54,7 @@ export const EXPLOIT_PATTERNS: readonly RegExp[] = [
 
 /** Pages people sign in on, wherever the site keeps them (AUTH-010). Matched on the last part of the path. */
 export const LOGIN_PAGE =
-  /(^|\/)(wp-login\.php|(log|sign)[-_]?in(\.(php|aspx?|jsp|html?))?|authenticate|administrator(\/index\.php)?)\/?$/;
+  /(^|\/)(wp-login\.php|(log|sign)[-_]?in(\.(php|aspx?|jsp|html?))?|authenticate|administrator(\/index\.php)?|auth\/callback\/credentials|j_(spring_)?security_check)\/?$/;
 
 /** Sensitive paths (WEB-007) that answer with a web page when they're real. */
 export const HTML_BY_NATURE = /(^|\/)(phpinfo|info)\.php$|(^|\/)server-status$/;

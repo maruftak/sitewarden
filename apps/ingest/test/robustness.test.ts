@@ -253,6 +253,31 @@ describe("nothing missed", () => {
     ]);
   });
 
+  test("a guessed password on a site's own login, with only the middleware added", async () => {
+    const site = await makeSite();
+    const login = (status: number, over = {}) =>
+      request({ method: "POST", path: "/api/auth/login", ip: "81.2.69.16", status, ...over });
+    await signedEvents(
+      site,
+      { events: [401, 401, 401, 401, 401, 200].map((s) => login(s)) },
+      { source: "sdk" },
+    );
+    await flush(site);
+    const [worked] = await incidents(site);
+    expect(worked).toMatchObject({ severity: "critical", techniques: ["AUTH-004"] });
+    expect(worked?.event_count).toBe(6);
+
+    // A site that locks accounts or limits attempts and answers 200 either way tells us nothing.
+    const other = await makeSite();
+    await signedEvents(
+      other,
+      { events: [429, 429, 423, 429, 429, 403, 200].map((s) => login(s, { path: "/login" })) },
+      { source: "logs" },
+    );
+    await flush(other);
+    expect(await incidents(other)).toEqual([]);
+  });
+
   test("a site whose plugin reports logins doesn't get them twice", async () => {
     const site = await makeSite();
     const hash = "c".repeat(64);

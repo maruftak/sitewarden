@@ -5,6 +5,7 @@ import {
   SIGNATURES,
   adminPath,
   isLoginAttempt,
+  isWrongPassword,
   loginOutcome,
   signatureHits,
 } from "../src/rules/signatures.ts";
@@ -159,6 +160,25 @@ describe("login attempts seen from traffic alone", () => {
     ["/login", 200, null],
   ])("%s answering %i means %s", (path, status, outcome) => {
     expect(loginOutcome(post(path, "", { status }))).toBe(outcome);
+  });
+
+  test.each([
+    ["/api/auth/login", 200, "auth.login.success"],
+    ["/users/sign_in", 303, "auth.login.success"],
+    ["/api/auth/login", 401, "auth.login.failure"],
+    ["/api/auth/login", 423, "auth.login.failure"],
+    ["/api/auth/login", 500, null],
+    // WordPress has its own signs, whatever a security plugin answered before.
+    ["/wp-login.php", 200, "auth.login.failure"],
+  ])("after a wrong password, %s answering %i means %s", (path, status, outcome) => {
+    expect(loginOutcome(post(path, "", { status }), true)).toBe(outcome);
+  });
+
+  test("only an answer about the password counts as one: not a lock, a limit or a firewall", () => {
+    const said = (status: number, path = "/login") => isWrongPassword(post(path, "", { status }));
+    expect([400, 401, 422].every((s) => said(s))).toBe(true);
+    expect([200, 302, 403, 423, 429, 500].some((s) => said(s))).toBe(false);
+    expect(said(401, "/api/orders")).toBe(false);
   });
 });
 

@@ -29,7 +29,7 @@ import { alertKind, severityRank, type AlertSeverity } from "@soc/notify";
 import { ingestConfig } from "../config.ts";
 import type { Env } from "../env.ts";
 import { loadChannels, sendAlerts, type AlertCandidate, type Channel } from "./alerts.ts";
-import { isAccountEvent, loginFromTraffic, targetsLoginOrAdmin } from "./events.ts";
+import { isAccountEvent, LoginReader, targetsLoginOrAdmin } from "./events.ts";
 import { summarize } from "./summary.ts";
 
 export interface MonitorItem {
@@ -124,6 +124,7 @@ export class SiteMonitor extends DurableObject<Env> {
   private flushAgain = false;
   /** When the site's own code (SDK or plugin) last reported a login. */
   private realLoginsAt = 0;
+  private logins = new LoginReader();
   private teamIps: { set: ReadonlySet<string>; at: number } = { set: new Set(), at: 0 };
 
   /** Called by the ingest Worker once per signed batch (never per beacon). */
@@ -147,7 +148,7 @@ export class SiteMonitor extends DurableObject<Env> {
       const counted = new Set<OpenIncident>();
       await this.judge(e, hits, seen, counted);
       await this.noteRealLogin(e);
-      const login = this.realLoginsRecent(e.ts) ? null : loginFromTraffic(e);
+      const login = this.realLoginsRecent(e.ts) ? null : this.logins.read(e);
       if (login) await this.judge(login, undefined, seen, counted);
     }
     await this.saveHourly();

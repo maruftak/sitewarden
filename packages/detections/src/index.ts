@@ -7,6 +7,7 @@ export { RULES, RULE_BY_ID } from "./rules/catalogue.ts";
 export {
   adminPath,
   isLoginAttempt,
+  isWrongPassword,
   loginOutcome,
   signatureHits,
   type SignatureHit,
