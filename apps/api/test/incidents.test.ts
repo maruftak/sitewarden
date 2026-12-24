@@ -400,6 +400,11 @@ describe("allow and block lists", () => {
     );
     expect((await add({ kind: "allow", match: "ip", value: "198.51.100.200" })).status).toBe(201);
     expect((await add({ kind: "block", match: "ip", value: "198.51.100.201" })).status).toBe(201);
+    // The same entry a second time is refused as a duplicate; the other kind is fine.
+    const dup = await add({ kind: "block", match: "ip", value: "198.51.100.201" });
+    expect(dup.status).toBe(409);
+    expect(((await dup.json()) as { code: string }).code).toBe("duplicate");
+    expect((await add({ kind: "allow", match: "ip", value: "198.51.100.201" })).status).toBe(201);
   });
 
   test("validated values, expiry, removal, audit", async () => {

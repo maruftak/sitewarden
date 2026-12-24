@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { schema } from "@soc/db";
 import { cleanListValue, matchesEntry } from "@soc/detections";
@@ -72,6 +72,26 @@ export const listRoutes = new Hono<AppEnv>()
       );
     }
     const scope = await c.var.org.scope.forSite(c.var.site.id);
+    // The same entry twice wastes a slot and clutters the list. An expired one
+    // can still be re-added, which refreshes it.
+    const duplicate = await scope.first(
+      schema.lists,
+      and(
+        eq(schema.lists.kind, body.kind),
+        eq(schema.lists.match, body.match),
+        eq(schema.lists.value, value),
+        or(isNull(schema.lists.expiresAt), gt(schema.lists.expiresAt, Date.now())),
+      ),
+    );
+    if (duplicate) {
+      return c.json(
+        {
+          error: `That ${body.match.replace("_", " ")} is already on your ${body.kind} list`,
+          code: "duplicate",
+        },
+        409,
+      );
+    }
     if ((await scope.count(schema.lists)) >= MAX_ENTRIES) {
       return c.json(
         { error: `A site can have up to ${MAX_ENTRIES} entries`, code: "limit_reached" },
