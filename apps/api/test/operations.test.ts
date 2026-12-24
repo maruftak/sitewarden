@@ -151,6 +151,37 @@ describe("security scan", () => {
   });
 });
 
+describe("long reports", () => {
+  const seed = async (orgId: string, sites: number, days: number) => {
+    const today = Math.floor(Date.now() / 86_400_000) * 86_400_000;
+    for (let i = 0; i < sites; i++) {
+      await sql(
+        "WITH RECURSIVE d(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM d WHERE n < ?) INSERT INTO rollups_hourly (org_id, site_id, hour, pageviews) SELECT ?, ?, ? - n * 86400000, 1 FROM d",
+        days - 1,
+        orgId,
+        `site-${i}`,
+        today,
+      );
+    }
+    return new Date(today - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+  };
+
+  test("a year of several sites is complete", async () => {
+    const o = await owner("Long Co");
+    const from = await seed(o.orgId, 3, 390);
+    const res = await call(`/api/orgs/${o.orgId}/reports?from=${from}`, { jar: o.jar });
+    expect(((await res.json()) as { days: unknown[] }).days).toHaveLength(3 * 390);
+  });
+
+  test("one that can't be complete says so instead of leaving days out", async () => {
+    const o = await owner("Huge Co");
+    const from = await seed(o.orgId, 14, 390);
+    const res = await call(`/api/orgs/${o.orgId}/reports?from=${from}`, { jar: o.jar });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "too_large" });
+  });
+});
+
 describe("reports", () => {
   test("daily rows per site, incidents by severity, CSV and range checks", async () => {
     const o = await owner();

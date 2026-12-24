@@ -262,8 +262,8 @@ describe("attacker profile", () => {
     await seedIncident(o, b, { ip: "203.0.113.99" });
     const stranger = await owner("Stranger");
     await seedIncident(stranger, await addSite(stranger), { ip: "203.0.113.99" });
-    await createDb(env).ipReputation.record("203.0.113.99", ["brute_force"]);
-    await createDb(env).ipReputation.record("203.0.113.99", ["brute_force"]);
+    await createDb(env).ipReputation.record("203.0.113.99", ["brute_force"], true);
+    await createDb(env).ipReputation.record("203.0.113.99", ["brute_force"], true);
 
     const res = await call(`/api/orgs/${o.orgId}/attackers/203.0.113.99`, { jar: o.jar });
     const body = (await res.json()) as {
@@ -456,7 +456,7 @@ describe("rule tuning", () => {
           rules: { id: string; enabled: boolean; params: Record<string, number> }[];
         }
       ).rules;
-    expect(await list()).toHaveLength(30);
+    expect(await list()).toHaveLength(31);
     expect((await list()).find((r) => r.id === "AUTH-001")).toMatchObject({
       enabled: true,
       params: { count: 10 },

@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { schema } from "@soc/db";
 import { PRODUCT_SLUG } from "@soc/shared";
-import { clientIp, type AppContext, type AppEnv } from "../context.ts";
+import { clientIp, clientNetwork, type AppContext, type AppEnv } from "../context.ts";
 import { generateBackupCodes, hashBackupCode, normalizeBackupCode } from "../lib/backup-codes.ts";
 import { sendMail } from "../lib/mail.ts";
 import { validate } from "../lib/validate.ts";
@@ -140,8 +140,8 @@ export const accountRoutes = new Hono<AppEnv>()
   .post("/recover", validate("json", recoverSchema), async (c) => {
     const { user, session } = c.var.session;
     const limited = await checkLimits(c.env.RATE_LIMITER, [
-      { key: `rec:user:${user.id}`, limit: 5, windowMs: 15 * MIN },
-      { key: `rec:ip:${clientIp(c)}`, limit: 10, windowMs: 15 * MIN },
+      { key: `rec:user:${user.id}`, limit: 5, windowMs: 15 * MIN, durable: true },
+      { key: `rec:ip:${clientNetwork(c)}`, limit: 10, windowMs: 15 * MIN },
     ]);
     if (!limited.ok) {
       return c.json(

@@ -7,7 +7,7 @@ import {
   ROTATING_PATHS,
   type AuthSession,
 } from "../auth.ts";
-import { clientIp, type AppContext, type AppEnv } from "../context.ts";
+import { clientNetwork, type AppContext, type AppEnv } from "../context.ts";
 import { sha256Hex } from "../lib/crypto.ts";
 import { toAuthRequest, toHostCookies, withResponseCookies } from "../lib/cookies.ts";
 import { checkLimits, type LimitRule } from "../rate-limiter.ts";
@@ -17,7 +17,7 @@ export const REAUTH_WINDOW_MS = 15 * MIN;
 const PASSKEY_REGISTRATION = "/api/auth/passkey/verify-registration";
 
 async function limitsFor(c: AppContext, path: string): Promise<LimitRule[]> {
-  const ip = clientIp(c);
+  const ip = clientNetwork(c);
   if (path === "/api/auth/sign-in/magic-link") {
     const body: unknown = await c.req.raw
       .clone()
@@ -43,6 +43,23 @@ async function limitsFor(c: AppContext, path: string): Promise<LimitRule[]> {
   }
   return [];
 }
+
+/**
+ * Second-factor calls are also counted per person. Whoever holds a stolen
+ * sign-in link can come from any number of addresses, and a 6-digit code
+ * falls quickly to unlimited guesses.
+ */
+const factorLimits = (userId: string): LimitRule[] => [
+  { key: `2fa:user:${userId}`, limit: 10, windowMs: 15 * MIN, durable: true },
+  { key: `2fa:user:day:${userId}`, limit: 40, windowMs: 24 * 60 * MIN, durable: true },
+];
+const factorCall = (path: string) =>
+  path.startsWith("/api/auth/two-factor/") || path === "/api/auth/passkey/verify-authentication";
+
+const tooMany = (c: AppContext, retryAfterS: number) =>
+  c.json({ error: "Too many attempts. Please wait and try again.", code: "rate_limited" }, 429, {
+    "Retry-After": String(retryAfterS),
+  });
 
 function mfaTime(s: AuthSession | null): number {
   return s?.session.mfaVerifiedAt ? new Date(s.session.mfaVerifiedAt).getTime() : 0;
@@ -87,18 +104,17 @@ export const authRoutes = new Hono<AppEnv>().all("/*", async (c) => {
   if (BLOCKED_PATHS.has(path)) return c.json({ error: "Not found" }, 404);
 
   const limited = await checkLimits(c.env.RATE_LIMITER, await limitsFor(c, path));
-  if (!limited.ok) {
-    return c.json(
-      { error: "Too many attempts. Please wait and try again.", code: "rate_limited" },
-      429,
-      { "Retry-After": String(limited.retryAfterS) },
-    );
-  }
+  if (!limited.ok) return tooMany(c, limited.retryAfterS);
 
   const req = toAuthRequest(c.req.raw);
   const current = req.headers.has("cookie")
     ? await c.var.auth.api.getSession({ headers: req.headers })
     : null;
+
+  if (current && factorCall(path)) {
+    const perUser = await checkLimits(c.env.RATE_LIMITER, factorLimits(current.user.id));
+    if (!perUser.ok) return tooMany(c, perUser.retryAfterS);
+  }
 
   if (current && !allowedWhileMfaPending(path) && (await mfaPending(c, current))) {
     return c.json({ error: "Confirm it's you with your second factor", code: "mfa_required" }, 403);
