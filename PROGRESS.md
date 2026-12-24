@@ -16,6 +16,21 @@ Agent-maintained milestone log. See SPEC.md Section 17.
 | M4 Alerts and response      | Done (2026-10-05)                              | See below          |
 | M5 Uptime, scans, reports   | Done (2026-10-05)                              | See below          |
 | M6 Launch                   | Done (2026-10-05); launch waits on owner items | See below          |
+| Ready for users             | In progress (2026-12-24)                       | See below          |
+
+## Ready for users (2026-12-24)
+
+Work on the `ready-for-users` branch (PR open), making the project something real people and contributors can pick up. Not merged; `main` and deploys untouched.
+
+- **One-code connection for every connector.** A site connects with a single connection code and an ownership check the connectors answer themselves (no DNS editing): WordPress plugin (PHP), Cloudflare Worker, Node package (`sitewarden`: Express/Fastify/Next.js), server-log agent (Python). One signed event format, shared test vectors across all three languages. Dashboard Connect page walks through each.
+- **Detection accuracy.** Incidents count each attempt once and keep counting after a rule fires; a login that worked after failures is read from traffic on any site (not just `wp-login.php`), but only after a genuine wrong-password answer; visitors and page views are counted for sites without the snippet, never double-counted with it.
+- **Project files.** README, AGPL-3.0 licence (connectors MIT/GPL), CONTRIBUTING, SECURITY. `pnpm demo` runs the whole product locally with a sample attacked site.
+- **CI.** New `connectors` job runs the Node, Worker, PHP (158) and Python (30) connector tests and a build-sync check — none ran before.
+- **Dependencies.** `pnpm audit --audit-level high` was failing (pre-existing); patched the vulnerable transitive deps via overrides, with two documented, non-applicable advisories triaged in `auditConfig`.
+- **Claims corrected.** Rule-count copy made durable; connection instructions fixed to match the shipped connectors (package name, single code, WordPress plugin ships).
+- **Validated locally** (CI can't run until the account's GitHub Actions billing is cleared, or the repo is public): full suite green, audit clean, builds, lint, format, and the connectors' PHP/Python tests. Attack detection and false-alarm rate checked end to end against a local copy of a real site (646 ordinary requests → zero false alarms; scanner/SQLi/brute-force → correct incidents).
+
+See the gap analysis in `docs/gap-analysis.md` for what's still open.
 
 ## Working values
 
@@ -139,10 +154,9 @@ Agent-maintained milestone log. See SPEC.md Section 17.
 
 ## Open issues for the owner
 
-1. **MenuBangla on Vercel Hobby** conflicts with SPEC §3.2. Stack is Node, so the connector set is edge connector + snippet + Node SDK. Its DNS record is "DNS only"; the edge connector needs it proxied. Decide before Gate A: move to Cloudflare, or accept and document.
-2. **LetsGoTürkiye** planned on Vercel + Supabase: same Vercel issue once payments go live; Supabase free pauses when idle.
-3. **10 ms CPU** per request for HMAC + Zod + decoding on 100-event batches: benchmark in M2.
-4. **Global write-budget guard** must be a Durable Object counter, not KV (1,000 KV writes/day).
+1. **A test site on Vercel** (behind an edge/Node connector): if its DNS record is "DNS only", the edge connector needs it proxied through Cloudflare. Decide before Gate A: proxy it, or use the Node connector and document.
+2. **10 ms CPU** per request for HMAC + Zod + decoding on 100-event batches: benchmark in M2.
+3. **Global write-budget guard** must be a Durable Object counter, not KV (1,000 KV writes/day).
 
 ## MVP Step 1: ingest core (first part of M2) — done, awaiting review
 
@@ -206,7 +220,7 @@ Owner asked to "just complete the application" (2026-10-04): milestones now run 
 
 ## M3 Detection and incidents — done
 
-- **Engine (`packages/detections`):** decoding pipeline, all 30 v1.0 rules (signature, threshold, sequence, anomaly), incident scoring, generated titles and summaries, allow/block-list matching. 255 tests; every signature rule has positive and negative fixtures; lines 99%.
+- **Engine (`packages/detections`):** decoding pipeline, all v1.0 rules (31: signature, threshold, sequence, anomaly), incident scoring, generated titles and summaries, allow/block-list matching. 255 tests; every signature rule has positive and negative fixtures; lines 99%.
 - **Site monitor (ingest Durable Object):** one call per signed batch; allowlist suppression, per-site rule overrides, sliding windows, incident correlation, buffered D1 writes at most once a minute; per-site quota with sampling; global write-budget guard; IP reputation across sites without site identity.
 - **Storage:** `security_events` rebuilt `WITHOUT ROWID` (1 written row per insert and per delete instead of 3); `incidents.snapshot` so open incidents survive restarts.
 - **API:** org queue by risk, per-site incidents and detail, acknowledge/resolve, "not an attack" with optional allowlisting, attacker profile, logins report, allow/block lists, rule tuning. All covered by the route-registry isolation tests.
@@ -262,10 +276,7 @@ Owner asked to "just complete the application" (2026-10-04): milestones now run 
 - **Deploy:** staging and production Wrangler environments, `deploy.yml` (staging after green CI on main, production on `v*` tags, off until `DEPLOY_ENABLED`), `docs/deploy.md`.
 - **Security review:** `SECURITY-REVIEW.md`: ASVS L2 by chapter with evidence, fixes made during the build, accepted risks, and the pentest checklist. Fixed on the way: the API's last-resort error handler logged part of each error message, which can quote request data; it now logs the error name only.
 - **E2E:** home page (heading, canonical, JSON-LD, axe), the user-agent tool against the local API, the draft banner on legal pages, the 404 page.
-- **Tried on the owner's sites** (2026-10-05, the free tools through a local API with real DNS):
-  - LetsGoTürkiye: headers A (100). Certificate from Let's Encrypt, 46 days left. No SPF, DMARC, DKIM or MX. robots.txt allows every AI crawler. Next.js on Vercel; DNS at Hostinger.
-  - MenuBangla: headers C (78): no CSP, nosniff, anti-framing, Referrer-Policy or Permissions-Policy. Certificate from Let's Encrypt, 79 days left. No SPF, DMARC or MX. robots.txt allows every AI crawler. React/Vite on Vercel with an Express API on a VPS; DNS on Cloudflare but "DNS only".
-  - crt.sh answered 502 for both, and the certificate tool wrongly said "no certificate". It now falls back to Cert Spotter (ADR 0013).
+- **Tried against real sites** (2026-10-05, the free tools through a local API with real DNS): the header, certificate, email-security and AI-crawler tools were run end to end and returned sensible grades and findings. (Specific results for particular sites are kept out of this repo.) One bug surfaced: crt.sh answered 502 and the certificate tool wrongly said "no certificate"; it now falls back to Cert Spotter (ADR 0013).
 - **Caught by the new gates:** Semgrep flagged the deploy workflow's `workflow_run` trigger (a fork could have run code with the deploy secrets); CI now calls the deploy as a reusable workflow. ZAP showed that two Wrangler servers started together race for ports; CI now starts them one at a time.
 
 ### Suite results (local, 2026-10-05)
@@ -279,7 +290,7 @@ Owner asked to "just complete the application" (2026-10-04): milestones now run 
 
 - Legal pages are drafts behind a banner until a solicitor reviews them.
 - The pentest, the staging detection validation and the k6 latency check need staging (owner items).
-- The product name and domain are placeholders (`soc-platform.pages.dev`).
+- The product is named **SiteWarden** throughout (`packages/shared/src/brand.ts`); the domain is still a placeholder until the owner picks one.
 
 ### Owner items before launch
 
@@ -287,7 +298,7 @@ Owner asked to "just complete the application" (2026-10-04): milestones now run 
 2. **Cloudflare:** create the account and resources per `docs/deploy.md` (D1 in the EU jurisdiction, KV, Analytics Engine, Pages projects, routes); replace the `REPLACE_WITH_*` ids; set the Worker secrets; create the GitHub environments; then set `DEPLOY_ENABLED=true`.
 3. **Third-party accounts:** Google and GitHub OAuth apps, Resend with the domain verified, a Telegram bot, Turnstile keys.
 4. **Legal:** solicitor review of the six legal pages, and ICO registration (data protection fee).
-5. **Gate A:** connect the staging copies of MenuBangla and LetsGoTürkiye, run `docs/detection-validation.md` (25 of 30 rules or more), then two weeks of real traffic.
+5. **Gate A:** connect the staging copies of the test sites, run `docs/detection-validation.md` (25 rules or more), then two weeks of real traffic.
 6. **Security and load:** the manual pentest (`SECURITY-REVIEW.md` §6) and the k6 check on staging.
 7. **First deploy:** confirm the GraphQL usage field names, turn on D1 Time Travel with a weekly encrypted export, and submit the sitemap to Google and Bing.
 8. **2026-10-12:** raise `minimumReleaseAge` to 10080 in `pnpm-workspace.yaml`.
