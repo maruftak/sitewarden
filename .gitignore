@@ -15,3 +15,7 @@ coverage/
 
 # pnpm demo
 .demo/
+
+# Python bytecode (connectors/server tests)
+__pycache__/
+*.pyc

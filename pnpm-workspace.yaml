@@ -7,9 +7,18 @@ allowBuilds:
   esbuild: true
   workerd: true
 overrides:
-  vite: 8.3.1
-  undici@>=7.0.0 <7.29.1: ">=7.29.1 <8"
-  sharp@<0.35.4: ">=0.35.4 <0.36"
+  vite: 8.3.7
+  undici@>=7.0.0 <7.30.1: ">=7.30.1 <8"
+  undici@>=8.0.0 <8.12.2: ">=8.12.2 <9"
+  zod@<4.6.6: ">=4.6.6 <5"
+  cross-spawn@>=7.0.0 <7.1.0: ">=7.1.0 <8"
+  happy-dom@>=17.0.0 <21.0.4: ">=21.0.4 <22"
+  sharp@<0.35.5: ">=0.35.5 <0.36"
+  ws@>=8.0.0 <8.23.0: ">=8.23.0 <9"
+  # sharp 0.35.6 drags in @napi-rs/wasm-runtime that resolves @emnapi/runtime
+  # to a 2.0.0 beta; @astrojs/check crashes on it (no bridge.deleteEnv). Pin
+  # @emnapi/runtime to its stable 1.x line.
+  "@emnapi/runtime": ">=1.11.3 <2"
 # Supply-chain hardening (Semgrep supply-chain rules, SPEC §12):
 # new versions wait before they can be installed; transitive deps can't come
 # from git or tarball URLs; a package can't silently drop its trusted-publishing
@@ -23,3 +32,20 @@ trustPolicyExclude:
   - chokidar@4.0.3
   - semver@6.3.1
   - undici-types@6.21.0
+
+# domutils resource-exhaustion advisories (deeply nested / wide documents).
+# domutils reaches us only through css-select > svgo > astro, which optimises
+# our OWN SVGs at build time; no untrusted HTML or feed is ever parsed with it,
+# and the patched domutils 4 is incompatible with css-select 6 (wants ^3), so
+# bumping it breaks the Astro build. Build-time only, not exploitable here.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-42h4-gpjh-8xhf
+    - GHSA-qx47-vpjg-465w
+    - GHSA-f3vc-4w2g-4762
+    - GHSA-5pwf-qwq7-cwxj
+    - GHSA-pvqx-4ghw-x6gp
+    - GHSA-67qx-9g9r-35qr
+    # better-auth phone-number claim: SiteWarden has no phone-number auth
+    # (magic link + TOTP + passkey only); 1.7.16+ changes client plugin types.
+    - GHSA-q747-mqgr-4gh7
