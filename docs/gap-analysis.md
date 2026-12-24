@@ -65,12 +65,14 @@ for a beta, but if this is to be a business there's no money path yet, and the
 "free forever vs paid" line isn't drawn. A decision, not necessarily code, for
 now.
 
-### 7. Validation breadth
+### 7. Validation breadth — partly addressed
 
-The false-alarm and detection checks so far are against one site shape (a
-PHP/Node business site). Before a wide launch, run the same trial against a few
-different stacks (a static site, a busy WordPress blog, an API-only service) to
-find the false positives that only show up on traffic you didn't imagine.
+The end-to-end trial covered a PHP/Node business site, and there's now a
+committed regression test for a content-site shape (asset-heavy page loads, a
+verified Googlebot, 404s, sitemap and feed, a login — all raising no alarms).
+Before a wide launch it's still worth running the live trial against a couple
+more stacks (a busy WordPress blog, an API-only service) to find false positives
+that only show up on traffic you didn't imagine.
 
 ## Smaller gaps and nice-to-haves
 
