@@ -304,6 +304,98 @@ describe("nothing missed", () => {
     expect(row?.n).toBe(1);
   });
 
+  test("a content site's ordinary day raises nothing (pages, assets, a verified crawler, 404s, RSS, a login)", async () => {
+    const site = await makeSite();
+    const now = Date.now();
+    const GOOGLEBOT = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
+    const BOT_IP = "66.249.66.1";
+    // Verify the crawler the way ingest does: PTR under googlebot.com, forward back to the IP.
+    const real = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(new Request(input, init).url);
+      if (url.hostname !== "cloudflare-dns.com") return real(input, init);
+      const name = url.searchParams.get("name") ?? "";
+      const type = url.searchParams.get("type") ?? "A";
+      const answer =
+        type === "PTR" && name.includes("66.249.66")
+          ? ["crawl-66-249-66-1.googlebot.com"]
+          : type === "A" && name.includes("googlebot.com")
+            ? [BOT_IP]
+            : null;
+      if (!answer) return Response.json({ Status: 3 });
+      const codes: Record<string, number> = { A: 1, PTR: 12 };
+      return Response.json({
+        Status: 0,
+        Answer: answer.map((d) => ({ name, type: codes[type], data: d })),
+      });
+    });
+
+    const pages = ["/", "/blog/hello-world", "/blog/second-post", "/about", "/contact"];
+    const assets = ["/style.css", "/app.js", "/img/hero.webp", "/img/logo.svg", "/favicon.ico"];
+    const events: object[] = [];
+    // A handful of readers, each loading a page and its assets.
+    for (let r = 0; r < 8; r++) {
+      const ip = `203.0.113.${r + 10}`;
+      const page = pages[r % pages.length];
+      events.push({
+        type: "request",
+        ts: now + r * 1000,
+        ip,
+        method: "GET",
+        path: page,
+        status: 200,
+        ua: CHROME,
+      });
+      for (const a of assets) {
+        events.push({
+          type: "request",
+          ts: now + r * 1000,
+          ip,
+          method: "GET",
+          path: a,
+          status: 200,
+          ua: CHROME,
+        });
+      }
+    }
+    // A verified Googlebot crawling a few pages and the sitemap and feed.
+    for (const path of [...pages, "/sitemap.xml", "/feed", "/robots.txt"]) {
+      events.push({
+        type: "request",
+        ts: now,
+        ip: BOT_IP,
+        method: "GET",
+        path,
+        status: 200,
+        ua: GOOGLEBOT,
+      });
+    }
+    // Ordinary broken links and a missing favicon: a few 404s, well under the scanner threshold.
+    for (const path of ["/old-link", "/img/missing.png", "/blog/deleted"]) {
+      events.push({
+        type: "request",
+        ts: now,
+        ip: "203.0.113.50",
+        method: "GET",
+        path,
+        status: 404,
+        ua: CHROME,
+      });
+    }
+    // The author signs in, from their usual country, with no failures first.
+    events.push({
+      type: "auth.login.success",
+      ts: now,
+      ip: "81.2.69.144",
+      country: "GB",
+      identifierHash: "a".repeat(64),
+    });
+
+    await signedEvents(site, { events }, { source: "edge" });
+    await flush(site);
+    expect(await incidents(site)).toEqual([]);
+  });
+
   test("a login with no country is geo-located so the new-country rule fires", async () => {
     const site = await makeSite();
     const acct = "e".repeat(64);
