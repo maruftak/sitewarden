@@ -15,6 +15,12 @@ import { ingestConfig } from "../config.ts";
 import { MAX_VERIFICATIONS_PER_INVOCATION, settleBotClass } from "../lib/crawlers.ts";
 import { signedLimit } from "../lib/limits.ts";
 import { classifyEvent, eventFields, isPageLoad } from "../lib/points.ts";
+import {
+  enrichGeo,
+  needsGeo,
+  MAX_GEO_LOOKUPS_PER_INVOCATION,
+  type GeoCheck,
+} from "../lib/geoip.ts";
 import { dailySalt, visitorHash } from "../lib/salt.ts";
 import { authenticate } from "../lib/authenticate.ts";
 import { writeTraffic } from "../lib/write.ts";
@@ -74,6 +80,13 @@ export const eventRoutes = new Hono<IngestEnv>().post("/", async (c) => {
     ctx: c.executionCtx,
     budget: { left: MAX_VERIFICATIONS_PER_INVOCATION },
   };
+  // Country and ASN for login events whose connector couldn't supply them.
+  const geoCheck: GeoCheck = {
+    dohUrl: config.dohUrl,
+    ctx: c.executionCtx,
+    budget: { left: MAX_GEO_LOOKUPS_PER_INVOCATION },
+    seen: new Map(),
+  };
   /** Views from the snippet and pages served: both count visitors, without knowing who they are. */
   const isVisit = (e: ServerEvent) => e.type === "pageview" || isPageLoad(e);
   const salt = parsed.data.events.some(isVisit) ? await dailySalt(c.env, c.executionCtx) : "";
@@ -90,6 +103,7 @@ export const eventRoutes = new Hono<IngestEnv>().post("/", async (c) => {
   for (const e of parsed.data.events) {
     const ua = e.ua ?? "";
     const bot = await settleBotClass(classifyEvent(e), ua, e.ip, check);
+    if (needsGeo(e) && isVisitorAddress(e.ip)) await enrichGeo(e, geoCheck);
     const visitor = isVisit(e) && isVisitorAddress(e.ip) ? await visitorOf(e.ip, ua) : "";
     const fields = eventFields(site.domainAscii, e, source, { bot, visitorHash: visitor });
     // Page views relayed from the snippet are client-reported: counted, never

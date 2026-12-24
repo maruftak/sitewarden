@@ -304,6 +304,36 @@ describe("nothing missed", () => {
     expect(row?.n).toBe(1);
   });
 
+  test("a login with no country is geo-located so the new-country rule fires", async () => {
+    const site = await makeSite();
+    const acct = "e".repeat(64);
+    // Team Cymru answers; no connector sends a country. 81.2.69.144 -> GB, then
+    // 133.11.90.1 -> JP, a country the account hasn't used.
+    const cymru: Record<string, string> = {
+      "144.69.2.81.origin.asn.cymru.com": "2856 | 81.2.69.0/24 | GB | ripe | 2001-01-01",
+      "1.90.11.133.origin.asn.cymru.com": "4713 | 133.11.0.0/16 | JP | apnic | 1997-03-01",
+    };
+    const real = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(new Request(input, init).url);
+      if (url.hostname !== "cloudflare-dns.com") return real(input, init);
+      const txt = cymru[url.searchParams.get("name") ?? ""];
+      if (!txt) return Response.json({ Status: 3 });
+      return Response.json({ Status: 0, Answer: [{ name: "", type: 16, data: `"${txt}"` }] });
+    });
+
+    const login = (ip: string) => ({
+      events: [{ type: "auth.login.success", ts: Date.now(), ip, identifierHash: acct }],
+    });
+    await signedEvents(site, login("81.2.69.144"), { source: "wordpress" });
+    await flush(site);
+    await signedEvents(site, login("133.11.90.1"), { source: "wordpress" });
+    await flush(site);
+
+    const found = (await incidents(site)).flatMap((i) => i.techniques);
+    expect(found).toContain("AUTH-005");
+  });
+
   test("a login from Tor is judged after the exit list is known", async () => {
     const site = await makeSite();
     await env.INTEL.put("tor:exits", JSON.stringify(["185.220.101.1"]));
