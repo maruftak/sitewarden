@@ -4,10 +4,11 @@
  * Durable Object. Windows are in memory and bounded; login history for
  * AUTH-005/006 is persisted through the History interface.
  */
+import { isVisitorAddress } from "@soc/shared";
 import { countryDistanceKm } from "../data/geo.ts";
 import { RULE_BY_ID } from "./catalogue.ts";
-import { adminPath } from "./signatures.ts";
-import type { DetectionEvent, Match, RuleSettings, Severity } from "./types.ts";
+import { adminPath, isLoginAttempt } from "./signatures.ts";
+import type { DetectionEvent, Match, Ongoing, RuleSettings, Severity } from "./types.ts";
 
 interface Entry {
   ts: number;
@@ -28,6 +29,12 @@ export interface History {
   set(identifierHash: string, history: LoginHistory): Promise<void>;
 }
 
+/**
+ * Batches from different connectors arrive out of step (the edge connector
+ * folds routine traffic for minutes), so windows keep entries this much
+ * longer and count only what falls inside the window that ends at the event.
+ */
+const LATE_MS = 5 * 60_000;
 const MAX_ENTRIES_PER_KEY = 2_000;
 const MAX_KEYS = 20_000;
 const HOUR = 3_600_000;
@@ -47,9 +54,12 @@ const minutes = (ms: number) =>
 export class WindowStore {
   private windows = new Map<string, Entry[]>();
 
+  /** Adds an entry and returns everything in the window that ends with it. */
   add(key: string, entry: Entry, windowMs: number): Entry[] {
-    const list = (this.windows.get(key) ?? []).filter((x) => entry.ts - x.ts < windowMs);
-    list.push(entry);
+    const all = this.windows.get(key) ?? [];
+    all.push(entry);
+    const newest = all.reduce((t, x) => Math.max(t, x.ts), 0);
+    const list = all.filter((x) => newest - x.ts < windowMs + LATE_MS);
     if (list.length > MAX_ENTRIES_PER_KEY) list.splice(0, list.length - MAX_ENTRIES_PER_KEY);
     this.windows.delete(key);
     this.windows.set(key, list);
@@ -57,11 +67,11 @@ export class WindowStore {
       const oldest = this.windows.keys().next().value;
       if (oldest !== undefined) this.windows.delete(oldest);
     }
-    return list;
+    return list.filter((x) => x.ts <= entry.ts && entry.ts - x.ts < windowMs);
   }
 
   peek(key: string, now: number, windowMs: number): Entry[] {
-    return (this.windows.get(key) ?? []).filter((x) => now - x.ts < windowMs);
+    return (this.windows.get(key) ?? []).filter((x) => x.ts <= now && now - x.ts < windowMs);
   }
 
   get size(): number {
@@ -75,9 +85,11 @@ const distinct = (list: Entry[], f: (x: Entry) => string | undefined) =>
 
 interface Threshold {
   id: string;
+  /** Counts what one address does, so it needs an address that stands for one visitor. */
+  perVisitor?: boolean;
   applies(e: DetectionEvent): boolean;
   key(e: DetectionEvent): string | null;
-  entry(e: DetectionEvent): Omit<Entry, "ts">;
+  entry(e: DetectionEvent, windowMs: number): Omit<Entry, "ts">;
   fires(list: Entry[], p: Readonly<Record<string, number>>): boolean;
   attacker(e: DetectionEvent, list: Entry[]): string;
   facts(
@@ -86,6 +98,16 @@ interface Threshold {
     p: Readonly<Record<string, number>>,
   ): Record<string, string | number>;
   possibleSuccess?: boolean;
+}
+
+/**
+ * How many of an event's folded requests fall inside one window. The edge
+ * connector sends "6 requests over 4 minutes" as one event; counting all six
+ * at once would make an ordinary visit look like a flood.
+ */
+export function requestsInWindow(e: DetectionEvent, windowMs: number): number {
+  const span = e.spanMs ?? 0;
+  return span <= windowMs ? e.count : Math.max(1, Math.ceil((e.count * windowMs) / span));
 }
 
 const failure = (e: DetectionEvent) => e.type === "auth.login.failure";
@@ -111,6 +133,7 @@ const THRESHOLDS: readonly Threshold[] = [
   {
     id: "AUTH-002",
     applies: failure,
+    perVisitor: true,
     key: (e) => e.ip,
     entry: (e) => ({ n: 1, d: e.identifierHash ?? e.identifierHint ?? "" }),
     fires: (l, p) => sum(l) >= (p.count ?? 20) && distinct(l, (x) => x.d) >= (p.distinct ?? 10),
@@ -167,10 +190,27 @@ const THRESHOLDS: readonly Threshold[] = [
     }),
   },
   {
+    // Needs no login events: works from traffic alone (edge connector, logs).
+    id: "AUTH-010",
+    applies: isLoginAttempt,
+    perVisitor: true,
+    key: (e) => e.ip,
+    entry: (e, w) => ({ n: requestsInWindow(e, w) }),
+    fires: (l, p) => sum(l) >= (p.count ?? 20),
+    attacker: (e) => e.ip,
+    facts: (e, l, p) => ({
+      count: sum(l),
+      path: e.path ?? "/",
+      ip: e.ip,
+      window: minutes((p.windowMinutes ?? 10) * 60_000),
+    }),
+  },
+  {
     id: "WEB-008",
     applies: (e) => request(e) && adminPath(e) !== null,
+    perVisitor: true,
     key: (e) => e.ip,
-    entry: (e) => ({ n: e.count, d: adminPath(e) ?? undefined }),
+    entry: (e, w) => ({ n: requestsInWindow(e, w), d: adminPath(e) ?? undefined }),
     fires: (l, p) => distinct(l, (x) => x.d) >= (p.distinct ?? 5),
     attacker: (e) => e.ip,
     facts: (e, l, p) => ({
@@ -182,8 +222,9 @@ const THRESHOLDS: readonly Threshold[] = [
   {
     id: "WEB-010",
     applies: (e) => request(e) && e.status === 404,
+    perVisitor: true,
     key: (e) => e.ip,
-    entry: (e) => ({ n: e.count }),
+    entry: (e, w) => ({ n: requestsInWindow(e, w) }),
     fires: (l, p) => sum(l) >= (p.count ?? 50),
     attacker: (e) => e.ip,
     facts: (e, l, p) => ({
@@ -198,8 +239,9 @@ const THRESHOLDS: readonly Threshold[] = [
       request(e) &&
       (e.method ?? "").toUpperCase() === "POST" &&
       /\/xmlrpc\.php$/i.test(e.path ?? ""),
+    perVisitor: true,
     key: (e) => e.ip,
-    entry: (e) => ({ n: e.count }),
+    entry: (e, w) => ({ n: requestsInWindow(e, w) }),
     fires: (l, p) => sum(l) >= (p.count ?? 10),
     attacker: (e) => e.ip,
     facts: (e, l, p) => ({
@@ -211,8 +253,9 @@ const THRESHOLDS: readonly Threshold[] = [
   {
     id: "RATE-001",
     applies: request,
+    perVisitor: true,
     key: (e) => e.ip,
-    entry: (e) => ({ n: e.count }),
+    entry: (e, w) => ({ n: requestsInWindow(e, w) }),
     fires: (l, p) => sum(l) >= (p.count ?? 300),
     attacker: (e) => e.ip,
     facts: (e, l, p) => ({
@@ -225,7 +268,10 @@ const THRESHOLDS: readonly Threshold[] = [
     id: "RATE-003",
     applies: (e) => request(e) && e.status !== undefined,
     key: () => "site",
-    entry: (e) => ({ n: e.count, d: (e.status ?? 0) >= 500 ? "5xx" : "ok" }),
+    entry: (e, w) => ({
+      n: requestsInWindow(e, w),
+      d: (e.status ?? 0) >= 500 ? "5xx" : "ok",
+    }),
     fires: (l, p) => {
       const total = sum(l);
       const errors = sum(l.filter((x) => x.d === "5xx"));
@@ -247,8 +293,9 @@ const THRESHOLDS: readonly Threshold[] = [
     id: "BOT-001",
     applies: (e) =>
       request(e) && SCRAPER_CLASSES.has(e.bot) && (e.method ?? "GET").toUpperCase() === "GET",
+    perVisitor: true,
     key: (e) => e.ip,
-    entry: (e) => ({ n: e.count }),
+    entry: (e, w) => ({ n: requestsInWindow(e, w) }),
     fires: (l, p) => sum(l) >= (p.count ?? 60),
     attacker: (e) => e.ip,
     facts: (e, l, p) => ({
@@ -304,38 +351,51 @@ export class StatefulDetector {
     return false;
   }
 
-  async process(e: DetectionEvent): Promise<Match[]> {
+  async process(e: DetectionEvent): Promise<{ matches: Match[]; ongoing: Ongoing[] }> {
     const matches: Match[] = [];
+    const ongoing: Ongoing[] = [];
+    // Behind a proxy we don't know, a whole website's visitors share one address.
+    const oneVisitor = isVisitorAddress(e.ip);
     for (const t of THRESHOLDS) {
-      if (!this.enabled(t.id) || !t.applies(e)) continue;
+      if (!this.enabled(t.id) || !t.applies(e) || (t.perVisitor && !oneVisitor)) continue;
       const key = t.key(e);
       if (key === null) continue;
       const p = this.params(t.id);
       const windowMs = (p.windowMinutes ?? 5) * 60_000;
-      const list = this.windows.add(`${t.id}|${key}`, { ts: e.ts, ...t.entry(e) }, windowMs);
-      if (!t.fires(list, p) || this.quiet(t.id, key, e.ts, windowMs)) continue;
-      matches.push({
+      const list = this.windows.add(
+        `${t.id}|${key}`,
+        { ts: e.ts, ...t.entry(e, windowMs) },
+        windowMs,
+      );
+      if (!t.fires(list, p)) continue;
+      const found = {
         ruleId: t.id,
-        severity: this.severity(t.id),
         attackerKey: t.attacker(e, list),
-        possibleSuccess: false,
         facts: t.facts(e, list, p),
-      });
+      };
+      if (this.quiet(t.id, key, e.ts, windowMs)) ongoing.push(found);
+      else
+        matches.push({
+          ...found,
+          severity: this.severity(t.id),
+          possibleSuccess: false,
+          attempts: sum(list),
+        });
     }
-    matches.push(...(await this.sequences(e)));
+    matches.push(...(await this.sequences(e, oneVisitor)));
     const anomaly = this.trackHour(e);
     if (anomaly) matches.push(anomaly);
-    return matches;
+    return { matches, ongoing };
   }
 
-  private async sequences(e: DetectionEvent): Promise<Match[]> {
+  private async sequences(e: DetectionEvent, oneVisitor: boolean): Promise<Match[]> {
     const out: Match[] = [];
     const p4 = this.params("AUTH-004");
     const failWindow = (p4.windowMinutes ?? 30) * 60_000;
-    if (failure(e)) this.windows.add(`fail|${e.ip}`, { ts: e.ts, n: 1 }, failWindow);
+    if (failure(e) && oneVisitor) this.windows.add(`fail|${e.ip}`, { ts: e.ts, n: 1 }, failWindow);
     if (e.type !== "auth.login.success") return out;
 
-    if (this.enabled("AUTH-004")) {
+    if (this.enabled("AUTH-004") && oneVisitor) {
       const failures = sum(this.windows.peek(`fail|${e.ip}`, e.ts, failWindow));
       if (failures >= (p4.failures ?? 5)) {
         out.push({
@@ -344,6 +404,7 @@ export class StatefulDetector {
           attackerKey: e.ip,
           possibleSuccess: true,
           facts: { account: account(e), ip: e.ip, failures, window: minutes(failWindow) },
+          attempts: failures + 1,
         });
       }
     }
@@ -408,6 +469,11 @@ export class StatefulDetector {
   private trackHour(e: DetectionEvent): Match | null {
     if (!request(e)) return null;
     const hour = Math.floor(e.ts / HOUR) * HOUR;
+    if (hour < this.currentHour) {
+      // Late: counts towards its own hour, which has already been judged.
+      if (this.hours.has(hour)) this.hours.set(hour, (this.hours.get(hour) ?? 0) + e.count);
+      return null;
+    }
     let match: Match | null = null;
     if (this.currentHour && hour > this.currentHour && this.enabled("RATE-002")) {
       const done = this.hours.get(this.currentHour) ?? 0;

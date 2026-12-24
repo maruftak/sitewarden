@@ -7,7 +7,7 @@
 import { and, gte, inArray } from "drizzle-orm";
 import { createDb, schema, type Database } from "@soc/db";
 import { sendMail } from "@soc/notify";
-import { PRODUCT_SLUG } from "@soc/shared";
+import { PRODUCT_NAME } from "@soc/shared";
 import { jobsConfig, type Env, type JobsConfig } from "../env.ts";
 import { grade, type Finding } from "@soc/scanner";
 
@@ -64,10 +64,17 @@ export async function buildReport(
   const from = now - WEEK_MS;
   const [sites, rollups, incidents, changes, scans] = await Promise.all([
     scope.select(schema.sites, { limit: 1000 }),
-    scope.select(schema.rollupsHourly, {
-      where: gte(schema.rollupsHourly.hour, from),
-      limit: 1000,
-    }),
+    scope.groupSum(
+      schema.rollupsHourly,
+      { siteId: schema.rollupsHourly.siteId },
+      {
+        pageviews: schema.rollupsHourly.pageviews,
+        visitors: schema.rollupsHourly.visitors,
+        botRequests: schema.rollupsHourly.botRequests,
+        attackEvents: schema.rollupsHourly.attackEvents,
+      },
+      { where: gte(schema.rollupsHourly.hour, from) },
+    ),
     scope.select(schema.incidents, { where: gte(schema.incidents.firstSeen, from), limit: 1000 }),
     scope.select(schema.uptimeChanges, {
       where: gte(schema.uptimeChanges.ts, from - WEEK_MS),
@@ -83,11 +90,7 @@ export async function buildReport(
   ];
   const fixes: Finding[] = [];
   for (const site of sites.filter((s) => s.verifiedAt !== null)) {
-    const mine = rollups.filter((r) => r.siteId === site.id);
-    const pageviews = mine.reduce((n, r) => n + r.pageviews, 0);
-    const visitors = mine.reduce((n, r) => n + r.visitors, 0);
-    const bots = mine.reduce((n, r) => n + r.botRequests, 0);
-    const attacks = mine.reduce((n, r) => n + r.attackEvents, 0);
+    const week = rollups.find((r) => r.siteId === site.id);
     const inc = incidents.filter((i) => i.siteId === site.id);
     const serious = inc.filter((i) => i.severity === "high" || i.severity === "critical").length;
     const open = inc.filter((i) => i.status === "open" || i.status === "acknowledged").length;
@@ -103,8 +106,8 @@ export async function buildReport(
     lines.push(
       "",
       site.domainDisplay,
-      `- Visitors: ${fmt(visitors)} (${fmt(pageviews)} page views)`,
-      `- Bot requests: ${fmt(bots)}; attack attempts: ${fmt(attacks)}`,
+      `- Visits: ${fmt(week?.visitors ?? 0)} (${fmt(week?.pageviews ?? 0)} page views)`,
+      `- Bot requests: ${fmt(week?.botRequests ?? 0)}; attack attempts: ${fmt(week?.attackEvents ?? 0)}`,
       `- Incidents: ${fmt(inc.length)} new (${fmt(serious)} high or critical), ${fmt(open)} still open`,
       up === null ? "- Uptime: no checks yet" : `- Uptime: ${up}%`,
       gradeNow
@@ -149,7 +152,7 @@ export async function sendWeeklyReports(env: Env, now: number): Promise<number> 
       try {
         await sendMail(config.mail, {
           to,
-          subject: `Your weekly ${PRODUCT_SLUG} report: ${org.name}`,
+          subject: `Your weekly ${PRODUCT_NAME} report: ${org.name}`,
           text,
         });
         sent += 1;

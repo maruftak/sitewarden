@@ -14,10 +14,20 @@ export interface DigestItem {
 
 /**
  * new/escalated: an incident. down/up/certificate: site health from the jobs
- * Worker. digest: the day's medium incidents. test/verify: channel setup.
+ * Worker. monitoring: our own view of a site is failing (nothing arrives, or
+ * ownership can no longer be confirmed). digest: the day's medium incidents. test/verify: channel setup.
  */
 export interface Alert {
-  kind: "new" | "escalated" | "test" | "verify" | "digest" | "down" | "up" | "certificate";
+  kind:
+    | "new"
+    | "escalated"
+    | "test"
+    | "verify"
+    | "digest"
+    | "down"
+    | "up"
+    | "certificate"
+    | "monitoring";
   title: string;
   severity: AlertSeverity;
   riskScore?: number;
@@ -36,7 +46,14 @@ export interface Alert {
 
 const SEV = { low: "Low", medium: "Medium", high: "High", critical: "Critical" } as const;
 
-const HEALTH = { down: "Down", up: "Back up", certificate: "Certificate" } as const;
+const HEALTH = {
+  down: "Down",
+  up: "Back up",
+  certificate: "Certificate",
+  monitoring: "Monitoring",
+} as const;
+
+const isHealth = (k: Alert["kind"]): k is keyof typeof HEALTH => k in HEALTH;
 
 export function subject(a: Alert): string {
   if (a.kind === "verify") return `Your verification code: ${a.code ?? ""}`;
@@ -45,7 +62,7 @@ export function subject(a: Alert): string {
     const n = a.items?.length ?? 0;
     return `Daily digest: ${n} ${n === 1 ? "incident" : "incidents"} to look at`;
   }
-  if (a.kind === "down" || a.kind === "up" || a.kind === "certificate") {
+  if (isHealth(a.kind)) {
     return `[${HEALTH[a.kind]}] ${a.title}`.slice(0, 200);
   }
   const prefix = a.kind === "escalated" ? "Now " : "";
@@ -130,6 +147,7 @@ const WEBHOOK_TYPE: Record<Alert["kind"], string> = {
   down: "site.down",
   up: "site.up",
   certificate: "certificate.expiring",
+  monitoring: "site.monitoring",
 };
 
 /** Developers' webhook: structured JSON, HMAC-signed by the sender. */
@@ -150,10 +168,7 @@ export function webhookBody(a: Alert, now: number): string {
           url: a.url,
         }
       : undefined,
-    health:
-      a.kind === "down" || a.kind === "up" || a.kind === "certificate"
-        ? { title: a.title, summary: a.summary, url: a.url }
-        : undefined,
+    health: isHealth(a.kind) ? { title: a.title, summary: a.summary, url: a.url } : undefined,
     items: a.kind === "digest" ? (a.items ?? []) : undefined,
     code: a.code,
   });

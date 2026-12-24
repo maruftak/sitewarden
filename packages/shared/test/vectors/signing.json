@@ -1,0 +1,83 @@
+{
+  "comment": "Shared by every connector language: X-Signature, username hashes and hints. Made-up keys.",
+  "cases": [
+    {
+      "siteKey": "pk_live_0123456789ab0123456789ab",
+      "secretKey": "sk_live_vector-only-not-a-real-key_0123456789",
+      "timestamp": 1766554800000,
+      "body": "{\"events\":[{\"type\":\"request\",\"path\":\"/é\"}]}",
+      "signature": "7707a24971fe3214054d03936823558ff769e3704b0a5ba68cec370af3061ef2",
+      "identifiers": [
+        {
+          "identifier": "Jane@Example.com ",
+          "hash": "34e300419dade6f318ac4a75b184b3d5f3e86d62fe728d8ee0693eef172210e9",
+          "hint": "J***@E***.com"
+        },
+        {
+          "identifier": "admin",
+          "hash": "c64da39a263e201a82d635013ccaa2a02cf99070e06011d7c04d2e2015519789",
+          "hint": "a***"
+        },
+        {
+          "identifier": "ÉLODIE@Exämple.fr",
+          "hash": "1e62a68e7dec7d9f916f0b27f3808f7fe37ce625b55f9257d79db4653f7042c0",
+          "hint": "É***@E***.fr"
+        },
+        {
+          "identifier": "x@localhost",
+          "hash": "542f82e982639d24aa383b05fb393a3b6810a9d047c7559c9e87a0a2eeecb5cf",
+          "hint": "x***@l***"
+        },
+        {
+          "identifier": "@odd",
+          "hash": "f2919cc87a85d08d051432e48b9b06c3837aa89d75ed80201c94d85b4f63ee37",
+          "hint": "@***"
+        },
+        {
+          "identifier": " ",
+          "hash": "5e9a98e39609c942c36b4ca916909230d8f77db0e5b5221f371085bf184bf88a",
+          "hint": ""
+        }
+      ]
+    },
+    {
+      "siteKey": "pk_live_0123456789ab0123456789ab",
+      "secretKey": "sk_live_vector-only-not-a-real-key_0123456789",
+      "timestamp": 1766554800001,
+      "body": "",
+      "signature": "802eb36cf8ba66a72c53d9290ade25c861e013ce01ee96f48d809b5e79a56592",
+      "identifiers": [
+        {
+          "identifier": "Jane@Example.com ",
+          "hash": "34e300419dade6f318ac4a75b184b3d5f3e86d62fe728d8ee0693eef172210e9",
+          "hint": "J***@E***.com"
+        },
+        {
+          "identifier": "admin",
+          "hash": "c64da39a263e201a82d635013ccaa2a02cf99070e06011d7c04d2e2015519789",
+          "hint": "a***"
+        },
+        {
+          "identifier": "ÉLODIE@Exämple.fr",
+          "hash": "1e62a68e7dec7d9f916f0b27f3808f7fe37ce625b55f9257d79db4653f7042c0",
+          "hint": "É***@E***.fr"
+        },
+        {
+          "identifier": "x@localhost",
+          "hash": "542f82e982639d24aa383b05fb393a3b6810a9d047c7559c9e87a0a2eeecb5cf",
+          "hint": "x***@l***"
+        },
+        {
+          "identifier": "@odd",
+          "hash": "f2919cc87a85d08d051432e48b9b06c3837aa89d75ed80201c94d85b4f63ee37",
+          "hint": "@***"
+        },
+        {
+          "identifier": " ",
+          "hash": "5e9a98e39609c942c36b4ca916909230d8f77db0e5b5221f371085bf184bf88a",
+          "hint": ""
+        }
+      ]
+    }
+  ]
+}

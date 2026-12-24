@@ -46,7 +46,7 @@ function receiver(url: string, status = 200) {
   const seen: { body: Record<string, unknown>; signature: string | null; raw: string }[] = [];
   net.http[url] = async (req) => {
     const raw = await req.text();
-    seen.push({ body: JSON.parse(raw), signature: req.headers.get("x-soc-signature"), raw });
+    seen.push({ body: JSON.parse(raw), signature: req.headers.get("x-sitewarden-signature"), raw });
     return new Response("ok", { status });
   };
   return seen;

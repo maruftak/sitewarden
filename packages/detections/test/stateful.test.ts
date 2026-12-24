@@ -20,9 +20,11 @@ function detector(settings: RuleSettings = new Map()) {
   return new StatefulDetector(settings, memoryHistory());
 }
 
+const judge = async (d: StatefulDetector, e: DetectionEvent) => (await d.process(e)).matches;
+
 async function feed(d: StatefulDetector, events: DetectionEvent[]): Promise<Match[]> {
   const out: Match[] = [];
-  for (const e of events) out.push(...(await d.process(e)));
+  for (const e of events) out.push(...(await judge(d, e)));
   return out;
 }
 
@@ -37,7 +39,114 @@ const fail = (over: Partial<DetectionEvent> = {}) =>
     ...over,
   });
 
+describe("folded and late traffic (edge connector)", () => {
+  const folded = (i: number, over: Partial<DetectionEvent> = {}) =>
+    ev({ ts: now() + i * 100, path: `/assets/${i}.js`, count: 6, spanMs: 250_000, ...over });
+
+  test("one person opening six pages in five minutes is not a flood", async () => {
+    tick(HOUR);
+    expect(
+      ids(
+        await feed(
+          detector(),
+          times(60, (i) => folded(i)),
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test("the same count inside one minute is", async () => {
+    tick(HOUR);
+    expect(
+      ids(
+        await feed(
+          detector(),
+          times(60, (i) => folded(i, { spanMs: 20_000 })),
+        ),
+      ),
+    ).toContain("RATE-001");
+  });
+
+  test("a late event is judged by its own minute, not by what came after it", async () => {
+    tick(HOUR);
+    const d = detector();
+    const t = now();
+    await feed(
+      d,
+      times(290, () => ev({ ts: t + 4 * 60_000, path: "/a" })),
+    );
+    expect(
+      ids(
+        await feed(
+          d,
+          times(20, () => ev({ ts: t, path: "/a" })),
+        ),
+      ),
+    ).toEqual([]);
+    // ...and doesn't make the detector forget the later ones.
+    expect(
+      ids(
+        await feed(
+          d,
+          times(10, () => ev({ ts: t + 4 * 60_000, path: "/a" })),
+        ),
+      ),
+    ).toContain("RATE-001");
+  });
+
+  test("an hour that has been judged isn't judged again by a late event", async () => {
+    const d = detector();
+    const base = Math.ceil(now() / HOUR) * HOUR + 30 * DAY;
+    for (let day = 4; day >= 1; day--) {
+      await judge(d, ev({ ts: base - day * DAY, count: 30, spanMs: HOUR, ip: `192.0.2.${day}` }));
+    }
+    await judge(d, ev({ ts: base, count: 200, spanMs: HOUR, ip: "192.0.2.9" }));
+    const next = await judge(d, ev({ ts: base + HOUR + 1 }));
+    expect(ids(next)).toEqual(["RATE-002"]);
+    expect(await judge(d, ev({ ts: base + HOUR - 1 }))).toEqual([]);
+    expect(ids(await judge(d, ev({ ts: base + HOUR + 2 })))).toEqual([]);
+  });
+});
+
 describe("login rules", () => {
+  test("AUTH-010 spots password guessing from traffic alone", async () => {
+    const post = (over: Partial<DetectionEvent> = {}) =>
+      ev({ ts: tick(), method: "POST", path: "/login", ip: "192.0.2.77", status: 302, ...over });
+    const d = detector();
+    expect(
+      ids(
+        await feed(
+          d,
+          times(19, () => post()),
+        ),
+      ),
+    ).not.toContain("AUTH-010");
+    const [m] = await feed(d, [post()]);
+    expect(m).toMatchObject({
+      ruleId: "AUTH-010",
+      severity: "high",
+      attackerKey: "192.0.2.77",
+      facts: { count: 20, path: "/login" },
+    });
+    // Twenty people reading the login page, or signing in from twenty places, are fine.
+    expect(
+      ids(
+        await feed(
+          detector(),
+          times(40, () => post({ method: "GET" })),
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      ids(
+        await feed(
+          detector(),
+          times(40, (i) => post({ ip: `198.51.100.${i}` })),
+        ),
+      ),
+    ).not.toContain("AUTH-010");
+  });
+
   test("AUTH-001 fires once at 10 failures for one account; 9 stay quiet", async () => {
     const d = detector();
     expect(
@@ -54,6 +163,17 @@ describe("login rules", () => {
       attackerKey: "203.0.113.7",
       facts: { count: 10, ips: 1 },
     });
+  });
+
+  test("the attempts before the alarm count, and so do those after it, without a new alarm", async () => {
+    tick(HOUR);
+    const d = detector();
+    for (let i = 0; i < 9; i++) expect((await d.process(fail())).ongoing).toEqual([]);
+    const [alarm] = (await d.process(fail())).matches;
+    expect(alarm).toMatchObject({ ruleId: "AUTH-001", attempts: 10 });
+    const next = await d.process(fail());
+    expect(next.matches).toEqual([]);
+    expect(next.ongoing).toMatchObject([{ ruleId: "AUTH-001", facts: { count: 11 } }]);
   });
 
   test("AUTH-001 from rotating addresses is keyed by the account", async () => {
@@ -98,7 +218,7 @@ describe("login rules", () => {
       d,
       times(5, () => fail({ ip: "203.0.113.90", identifierHash: `x${Math.random()}` })),
     );
-    const [m] = await d.process(ev({ type: "auth.login.success", ip: "203.0.113.90", ts: tick() }));
+    const [m] = await judge(d, ev({ type: "auth.login.success", ip: "203.0.113.90", ts: tick() }));
     expect(m).toMatchObject({
       ruleId: "AUTH-004",
       severity: "critical",
@@ -106,7 +226,7 @@ describe("login rules", () => {
       facts: { failures: 5 },
     });
     expect(
-      ids(await d.process(ev({ type: "auth.login.success", ip: "203.0.113.91", ts: tick() }))),
+      ids(await judge(d, ev({ type: "auth.login.success", ip: "203.0.113.91", ts: tick() }))),
     ).toEqual([]);
   });
 
@@ -117,14 +237,14 @@ describe("login rules", () => {
       times(4, () => fail({ ip: "203.0.113.92" })),
     );
     expect(
-      ids(await d.process(ev({ type: "auth.login.success", ip: "203.0.113.92", ts: tick() }))),
+      ids(await judge(d, ev({ type: "auth.login.success", ip: "203.0.113.92", ts: tick() }))),
     ).not.toContain("AUTH-004");
   });
 
   test("AUTH-005 new country after a baseline; first login never alerts; old countries expire", async () => {
     const d = detector();
     const login = (country: string, at: number) =>
-      d.process(ev({ type: "auth.login.success", identifierHash: "acct-c", country, ts: at }));
+      judge(d, ev({ type: "auth.login.success", identifierHash: "acct-c", country, ts: at }));
     const t0 = now();
     expect(ids(await login("GB", t0))).toEqual([]);
     expect(ids(await login("GB", t0 + DAY + 1))).toEqual([]);
@@ -136,7 +256,7 @@ describe("login rules", () => {
   test("AUTH-006 impossible travel; neighbours and unknown countries are fine", async () => {
     const d = detector();
     const login = (country: string, at: number) =>
-      d.process(ev({ type: "auth.login.success", identifierHash: "acct-t", country, ts: at }));
+      judge(d, ev({ type: "auth.login.success", identifierHash: "acct-t", country, ts: at }));
     const t0 = now() + 100 * DAY;
     await login("GB", t0);
     const far = await login("US", t0 + HOUR);
@@ -145,19 +265,19 @@ describe("login rules", () => {
       facts: { from: "GB", to: "US" },
     });
     const d2 = detector();
-    await d2.process(
-      ev({ type: "auth.login.success", identifierHash: "n", country: "GB", ts: t0 }),
-    );
+    await judge(d2, ev({ type: "auth.login.success", identifierHash: "n", country: "GB", ts: t0 }));
     expect(
       ids(
-        await d2.process(
+        await judge(
+          d2,
           ev({ type: "auth.login.success", identifierHash: "n", country: "FR", ts: t0 + HOUR }),
         ),
       ),
     ).not.toContain("AUTH-006");
     expect(
       ids(
-        await d2.process(
+        await judge(
+          d2,
           ev({ type: "auth.login.success", identifierHash: "n", country: "ZZ", ts: t0 + 2 * HOUR }),
         ),
       ),
@@ -171,11 +291,12 @@ describe("login rules", () => {
     const d = new StatefulDetector(new Map(), counting);
     const at = now();
     for (let i = 0; i < 5; i++)
-      await d.process(
+      await judge(
+        d,
         ev({ type: "auth.login.success", identifierHash: "w", country: "GB", ts: at + i * 1000 }),
       );
     expect(writes).toBe(1);
-    await d.process(ev({ type: "auth.login.success", identifierHash: "w", ts: at }));
+    await judge(d, ev({ type: "auth.login.success", identifierHash: "w", ts: at }));
     expect(writes).toBe(1);
   });
 
@@ -266,35 +387,57 @@ describe("web and rate rules", () => {
   test("RATE-002 hour five times above the same hour's median over the last week", async () => {
     const d = detector();
     const base = Math.floor((now() + 400 * DAY) / DAY) * DAY + 10 * HOUR;
-    for (let day = 0; day < 7; day++) await d.process(ev({ ts: base + day * DAY, count: 100 }));
-    await d.process(ev({ ts: base + 7 * DAY, count: 600 }));
-    const m = await d.process(ev({ ts: base + 7 * DAY + HOUR, count: 1 }));
+    for (let day = 0; day < 7; day++) await judge(d, ev({ ts: base + day * DAY, count: 100 }));
+    await judge(d, ev({ ts: base + 7 * DAY, count: 600 }));
+    const m = await judge(d, ev({ ts: base + 7 * DAY + HOUR, count: 1 }));
     expect(m.find((x) => x.ruleId === "RATE-002")).toMatchObject({
       attackerKey: "site",
       facts: { count: 600, median: 100 },
     });
 
     const calm = detector();
-    for (let day = 0; day < 7; day++) await calm.process(ev({ ts: base + day * DAY, count: 100 }));
-    await calm.process(ev({ ts: base + 7 * DAY, count: 400 }));
-    expect(ids(await calm.process(ev({ ts: base + 7 * DAY + HOUR })))).not.toContain("RATE-002");
+    for (let day = 0; day < 7; day++) await judge(calm, ev({ ts: base + day * DAY, count: 100 }));
+    await judge(calm, ev({ ts: base + 7 * DAY, count: 400 }));
+    expect(ids(await judge(calm, ev({ ts: base + 7 * DAY + HOUR })))).not.toContain("RATE-002");
 
     const young = detector();
-    for (let day = 0; day < 2; day++) await young.process(ev({ ts: base + day * DAY, count: 100 }));
-    await young.process(ev({ ts: base + 2 * DAY, count: 5000 }));
-    expect(ids(await young.process(ev({ ts: base + 2 * DAY + HOUR })))).not.toContain("RATE-002");
+    for (let day = 0; day < 2; day++) await judge(young, ev({ ts: base + day * DAY, count: 100 }));
+    await judge(young, ev({ ts: base + 2 * DAY, count: 5000 }));
+    expect(ids(await judge(young, ev({ ts: base + 2 * DAY + HOUR })))).not.toContain("RATE-002");
   });
 
   test("hourly totals survive an eviction", async () => {
     const d = detector();
     const t = Math.floor((now() + 500 * DAY) / HOUR) * HOUR;
-    await d.process(ev({ ts: t, count: 7 }));
+    await judge(d, ev({ ts: t, count: 7 }));
     const saved = d.hourly();
     const restored = detector();
     restored.restoreHourly(saved);
     restored.restoreHourly(undefined);
     expect(restored.hourly()).toEqual(saved);
   });
+});
+
+describe("visitors who all look the same", () => {
+  test.each(["unknown", "127.0.0.1", "172.17.0.1", "104.16.0.1"])(
+    "behind %s nobody is called a flood, a guesser or an intruder",
+    async (ip) => {
+      tick(HOUR);
+      const d = detector();
+      const busy = await feed(d, [
+        ...times(400, (i) => ev({ ip, ts: now() + i * 10, path: `/p${i}`, status: 404 })),
+        ...times(30, (i) => fail({ ip, identifierHash: `acct-${i % 12}` })),
+        ev({ ip, ts: tick(), type: "auth.login.success", identifierHash: "acct-20" }),
+      ]);
+      expect(ids(busy)).toEqual([]);
+      // One account under attack is still recognised: that needs no address.
+      const guesses = await feed(
+        d,
+        times(10, () => fail({ ip, identifierHash: "acct-99" })),
+      );
+      expect(ids(guesses)).toEqual(["AUTH-001"]);
+    },
+  );
 });
 
 describe("settings", () => {
@@ -335,7 +478,8 @@ describe("settings", () => {
     );
     expect(
       ids(
-        await d.process(
+        await judge(
+          d,
           ev({
             type: "auth.login.success",
             ip: "203.0.113.200",

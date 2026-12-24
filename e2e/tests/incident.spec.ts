@@ -20,10 +20,13 @@ test("an attack becomes an incident and its payloads stay inert", async ({ page 
     endpoint: "http://127.0.0.1:8788",
     maxBatch: 100,
   });
+  // A real app behind Cloudflare: the peer is a Cloudflare address, so the SDK
+  // trusts cf-connecting-ip (it never trusts that header from an unknown peer).
+  const CLOUDFLARE = { remoteAddress: "104.16.0.1" };
   const attacker = { "cf-connecting-ip": "203.0.113.66", "user-agent": XSS_UA };
   for (let i = 0; i < 40; i++) {
     monitor.request(
-      { method: "GET", url: `/products?id=${i}' OR '1'='1`, headers: attacker },
+      { method: "GET", url: `/products?id=${i}' OR '1'='1`, headers: attacker, socket: CLOUDFLARE },
       { status: 200, durationMs: 12 },
     );
   }
@@ -36,6 +39,7 @@ test("an attack becomes an incident and its payloads stay inert", async ({ page 
         method: "POST",
         url: "/login",
         headers: { "cf-connecting-ip": "198.51.100.23", "user-agent": "curl/8.5" },
+        socket: CLOUDFLARE,
       },
     });
   }

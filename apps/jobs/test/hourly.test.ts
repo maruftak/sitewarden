@@ -66,15 +66,19 @@ describe("rollups", () => {
     const stranger = newId();
     const answers: Record<string, unknown[]> = {
       totals: [
-        { site: s.siteId, pageviews: 120, bots: 30, attacks: 4 },
-        { site: stranger, pageviews: 9, bots: 0, attacks: 0 },
+        { site: s.siteId, views: 120, served: 900, bots: 30, attacks: 4 },
+        { site: stranger, views: 9, served: 0, bots: 0, attacks: 0 },
       ],
-      visitors: [{ site: s.siteId, visitors: 40 }],
+      visitors: [
+        { site: s.siteId, kind: "page", visitors: 300 },
+        { site: s.siteId, kind: "pageview", visitors: 40 },
+      ],
       countries: [
-        { site: s.siteId, key: "GB", n: 80 },
-        { site: s.siteId, key: "BD", n: 20 },
+        { site: s.siteId, key: "GB", views: 80, served: 700 },
+        { site: s.siteId, key: "BD", views: 20, served: 100 },
+        { site: s.siteId, key: "TR", views: 0, served: 100 },
       ],
-      paths: [{ site: s.siteId, key: "/menu", n: 70 }],
+      paths: [{ site: s.siteId, key: "/menu", views: 70, served: 90 }],
     };
     world.http["https://api.cloudflare.com/client/v4/accounts/acc/analytics_engine/sql"] = async (
       req,

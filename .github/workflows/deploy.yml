@@ -63,8 +63,8 @@ jobs:
       - name: Deploy Pages
         working-directory: apps/api
         run: |
-          pnpm exec wrangler pages deploy ../dashboard/dist --project-name "soc-dashboard-$TARGET" --branch main
-          pnpm exec wrangler pages deploy ../site/dist --project-name "soc-site-$TARGET" --branch main
+          pnpm exec wrangler pages deploy ../dashboard/dist --project-name "sitewarden-dashboard-$TARGET" --branch main
+          pnpm exec wrangler pages deploy ../site/dist --project-name "sitewarden-site-$TARGET" --branch main
       - name: Tell search engines (production only)
         if: env.TARGET == 'production'
         env:

@@ -3,9 +3,10 @@
  * requests a browser would make, through the SSRF guard, about 30
  * subrequests in all. Results are stored as one scan_results row.
  */
+import { eq } from "drizzle-orm";
 import { createDb, schema, type SiteRef } from "@soc/db";
 import { joinTxt, resolve, safeFetch, type SafeFetchResult } from "@soc/net";
-import { newId } from "@soc/shared";
+import { newId, SCAN_PARAM, scanToken } from "@soc/shared";
 import { jobsConfig, type Env } from "../env.ts";
 import {
   certificate,
@@ -16,6 +17,7 @@ import {
   grade,
   httpsRedirect,
   score,
+  missingPages,
   securityHeaders,
   versionDisclosure,
   type Finding,
@@ -46,7 +48,10 @@ async function txt(name: string, dohUrl?: string): Promise<string[]> {
 }
 
 function headerDump(h: Headers): Finding {
-  const lines = [...h.entries()].map(([k, v]) => `${k}: ${v}`).join("\n");
+  const lines = [...h.entries()]
+    // Cookie names and flags matter to the scan; what's in them is nobody's business.
+    .map(([k, v]) => `${k}: ${k === "set-cookie" ? v.replace(/=[^;]*/, "=…") : v}`)
+    .join("\n");
   return {
     id: "headers",
     severity: "info",
@@ -56,11 +61,37 @@ function headerDump(h: Headers): Finding {
   };
 }
 
+/**
+ * Tells the site monitor whether this site answers 200 to every address, in
+ * which case a 200 for a probed file proves nothing (ADR 0014).
+ */
+async function rememberAnswers(
+  db: ReturnType<typeof createDb>,
+  ref: SiteRef,
+  answersEverything: boolean,
+): Promise<void> {
+  const org = db.forOrg(ref.orgId);
+  const where = eq(schema.sites.id, ref.siteId);
+  const site = await org.first(schema.sites, where);
+  if (!site || (site.settings.answersEverything === true) === answersEverything) return;
+  await org.update(schema.sites, { settings: { ...site.settings, answersEverything } }, where);
+}
+
 export async function runScan(env: Env, site: SiteRef, now: number): Promise<ScanOutcome> {
-  const { dohUrl } = jobsConfig(env);
+  const { dohUrl, encryptionKey } = jobsConfig(env);
   const domain = site.domainAscii;
   const db = createDb(env);
-  const [home, plain, files, spf, dmarc, dkim, states] = await Promise.all([
+  // Marked, so the site's own connector doesn't report us as an attacker.
+  const mark = `?${SCAN_PARAM}=${await scanToken(encryptionKey, site.siteId, now)}`;
+  const quietly = (path: string) =>
+    safely(
+      safeFetch(`https://${domain}${path}${mark}`, {
+        dohUrl,
+        followRedirects: false,
+        maxBytes: 4096,
+      }),
+    );
+  const [home, plain, missing, files, spf, dmarc, dkim, states] = await Promise.all([
     safely(safeFetch(`https://${domain}/`, { dohUrl, timeoutMs: 10_000, maxBytes: 64 * 1024 })),
     safely(
       safeFetch(`http://${domain}/`, {
@@ -70,17 +101,8 @@ export async function runScan(env: Env, site: SiteRef, now: number): Promise<Sca
         maxBytes: 1024,
       }),
     ),
-    Promise.all(
-      EXPOSED_FILES.map((f) =>
-        safely(
-          safeFetch(`https://${domain}${f.path}`, {
-            dohUrl,
-            followRedirects: false,
-            maxBytes: 4096,
-          }),
-        ),
-      ),
-    ),
+    quietly(`/${crypto.randomUUID()}.php`),
+    Promise.all(EXPOSED_FILES.map((f) => quietly(f.path))),
     txt(domain, dohUrl),
     txt(`_dmarc.${domain}`, dohUrl),
     Promise.all(DKIM_SELECTORS.map((s) => txt(`${s}._domainkey.${domain}`, dohUrl))),
@@ -111,6 +133,7 @@ export async function runScan(env: Env, site: SiteRef, now: number): Promise<Sca
     const hit = exposedFile(f, res?.status ?? null, res?.body ?? "");
     if (hit) findings.push(hit);
   });
+  findings.push(...missingPages(missing?.status ?? null));
   findings.push(
     ...emailSecurity({
       spf: spf.find((t) => /^v=spf1\b/i.test(t)) ?? null,
@@ -122,6 +145,7 @@ export async function runScan(env: Env, site: SiteRef, now: number): Promise<Sca
   const points = score(findings);
   const stored = home ? [...findings, headerDump(home.headers)] : findings;
   const scope = await db.forOrg(site.orgId).forSite(site.siteId);
+  if (missing) await rememberAnswers(db, site, missing.status === 200);
   await scope.insert(schema.scanResults, {
     id: newId(now),
     ts: now,

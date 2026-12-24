@@ -3,10 +3,10 @@
  * 60 characters and a description under 155 (checked in test/content.test.ts).
  * Claims stay honest: what the product does today, on Cloudflare's free tier.
  */
-export const PRODUCT = "SOC Platform";
+export const PRODUCT = "SiteWarden";
 export const TAGLINE = "Website security monitoring for small businesses";
 
-export const APP_ORIGIN = import.meta.env.PUBLIC_APP_ORIGIN ?? "https://app.soc-platform.pages.dev";
+export const APP_ORIGIN = import.meta.env.PUBLIC_APP_ORIGIN ?? "https://app.sitewarden.example";
 export const SIGNUP = `${APP_ORIGIN}/login`;
 
 export interface Section {
@@ -31,10 +31,10 @@ export const FEATURES: Page[] = [
     slug: "attack-detection",
     title: "Attack detection for small websites",
     description:
-      "30 detection rules for SQL injection, XSS, brute force, scanners and more, explained in plain English with what to do next.",
+      "30+ detection rules for SQL injection, XSS, brute force, scanners and more, explained in plain English with what to do next.",
     h1: "Know when someone attacks your website",
     intro:
-      "Every request your server sees is checked against 30 rules: injection attempts, path traversal, web shells, scanners, floods and more. Attempts from one source become one incident, scored by risk, with a plain-English summary.",
+      "Every request your server sees is checked against a library of rules: injection attempts, path traversal, web shells, scanners, floods and more. Attempts from one source become one incident, scored by risk, with a plain-English summary.",
     sections: [
       {
         title: "Incidents, not noise",
@@ -170,7 +170,7 @@ export const INTEGRATIONS: Integration[] = [
       "WordPress sites get attacked constantly: password guessing on wp-login.php, xmlrpc.php floods and scans for vulnerable plugins. The edge connector sees all of it without touching your WordPress install.",
     steps: edgeSteps,
     notes:
-      "A WordPress plugin with login events is planned. Until then the edge connector sees requests to wp-login.php and xmlrpc.php.",
+      "Install the WordPress plugin for login events, plugin and theme changes and more; or, without touching WordPress, let the edge connector see requests to wp-login.php and xmlrpc.php.",
   },
   {
     slug: "wix",
@@ -226,13 +226,13 @@ export const INTEGRATIONS: Integration[] = [
     name: "Next.js",
     title: "Next.js security monitoring with an SDK",
     description:
-      "Detect injection attempts, scanners and login attacks in a Next.js app with our open Node SDK. Signed events, five lines of code.",
+      "Detect injection attempts, scanners and login attacks in a Next.js app with our open Node package. Signed events, a few lines of code.",
     method: "Node SDK",
     intro:
-      "The Node SDK sees every request your Next.js app handles and the login events you send it, signs them with your site's secret key and batches them so your app stays fast.",
+      "The Node package sees every request your Next.js app handles and the login events you send it, signs them with your connection code and batches them so your app stays fast.",
     steps: [
-      "Add your site and copy its public and secret keys (the secret is shown once).",
-      "Install @soc/sdk-node and create a monitor in middleware or a route handler.",
+      "Add your site and copy its connection code (shown once).",
+      "Install the sitewarden package and create a monitor in middleware or a route handler.",
       "Call monitor.auth() on login success and failure; usernames are hashed before they leave.",
       "Deploy: incidents appear in the dashboard as attacks come in.",
     ],
@@ -667,7 +667,7 @@ export const DOCS: Doc[] = [
     intro:
       "A small Worker on your own Cloudflare account, in front of your site. Requests go to your origin untouched; metadata is recorded after the response, buffered in your account and sent signed.",
     code: [
-      { label: "Secrets (from the Connect page)", text: "wrangler secret put SECRET_KEY" },
+      { label: "Secret (your connection code)", text: "wrangler secret put SITEWARDEN_CODE" },
       { label: "Block mode (wrangler.jsonc vars)", text: '"BLOCK_MODE": "on"' },
     ],
     points: [
@@ -687,7 +687,7 @@ export const DOCS: Doc[] = [
     code: [
       {
         label: "Create a monitor",
-        text: 'import { createMonitor } from "@soc/sdk-node";\n\nconst monitor = createMonitor({\n  siteKey: process.env.SOC_SITE_KEY,\n  secretKey: process.env.SOC_SECRET_KEY,\n});\n\napp.use(monitor.express());',
+        text: 'import { createMonitor } from "sitewarden";\n\nconst monitor = createMonitor({ code: process.env.SITEWARDEN_CODE });\n\napp.use(monitor.express());',
       },
       {
         label: "Report logins",
@@ -704,7 +704,7 @@ export const DOCS: Doc[] = [
     slug: "webhooks",
     title: "Alert webhooks: payload and signature",
     description:
-      "Receive incident alerts as signed JSON: the payload, the X-Soc-Signature header and how to verify it.",
+      "Receive incident alerts as signed JSON: the payload, the X-SiteWarden-Signature header and how to verify it.",
     h1: "Alert webhooks",
     intro:
       "Add a webhook channel to get every alert as JSON. Each request is signed with the secret shown once when you add it.",

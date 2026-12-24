@@ -7,12 +7,12 @@ Everything runs on Cloudflare's free plan. Staging deploys after CI passes on `m
 Run from `apps/api` with `--env staging`, then again for `production`. Keep data in the EU (SPEC §12).
 
 ```sh
-pnpm exec wrangler d1 create soc-db-staging --jurisdiction eu   # → database_id
+pnpm exec wrangler d1 create sitewarden-db-staging --jurisdiction eu   # → database_id
 pnpm exec wrangler kv namespace create INTEL --env staging      # → id
 pnpm exec wrangler kv namespace create SALTS --env staging      # → id
 ```
 
-Put the ids in place of the `REPLACE_WITH_*` values in `apps/{api,ingest,jobs}/wrangler.jsonc`. Create two Pages projects per environment: `soc-dashboard-staging` (app.staging.<domain>) and `soc-site-staging` (staging.<domain>). Add custom domains, then routes for the Workers: `app.<domain>/api/*` → soc-api, `in.<domain>/*` → soc-ingest.
+Put the ids in place of the `REPLACE_WITH_*` values in `apps/{api,ingest,jobs}/wrangler.jsonc`. Create two Pages projects per environment: `sitewarden-dashboard-staging` (app.staging.<domain>) and `sitewarden-site-staging` (staging.<domain>). Add custom domains, then routes for the Workers: `app.<domain>/api/*` → sitewarden-api, `in.<domain>/*` → sitewarden-ingest.
 
 ## 2. Secrets (per Worker, per environment)
 
@@ -41,3 +41,41 @@ Create environments `staging` and `production` with secrets `CLOUDFLARE_API_TOKE
 - Run the staging detection validation (`docs/detection-validation.md`) and the manual pentest (`SECURITY-REVIEW.md`).
 - Load-test ingest on staging with k6 (free, open source): `/v1/collect` p95 should stay under 50 ms (SPEC §15, M2).
 - Turn on D1 Time Travel and schedule the weekly encrypted export (SPEC §12).
+
+## Running your own instance
+
+SiteWarden is a hosted service, but it's AGPL, so you're free to run your own.
+The steps above are written for a maintainer deploying through CI; to stand up a
+personal instance by hand, the short version is:
+
+1. **Fork the repo** and create your own Cloudflare account (the free plan is
+   enough). Do steps 1 and 2 above once, for a single environment — wherever a
+   command says `--env staging`, you can use `--env production` and treat that
+   as your only environment.
+2. **What you can't skip:** a Cloudflare account with D1, KV and Analytics
+   Engine; `ENCRYPTION_KEY` (the same value in all three Workers) and
+   `BETTER_AUTH_SECRET`; and one way to sign in plus send email — a Google or
+   GitHub OAuth app, and a Resend API key with a verified domain. Without a
+   mail sender you can't receive the sign-in link, and without an OAuth app the
+   only sign-in is the magic link.
+3. **What you can leave out at first:** Turnstile (bot check on the sign-in
+   form), Telegram alerts, and the GitHub Actions pipeline — you don't need it
+   to deploy by hand.
+4. **Deploy by hand**, the same commands CI runs:
+
+   ```sh
+   # the three Workers
+   for w in api ingest jobs; do (cd "apps/$w" && pnpm exec wrangler deploy --env production); done
+
+   # the dashboard and marketing site (set the VITE_*/PUBLIC_* vars from step 3 above first)
+   pnpm --filter @soc/dashboard build && pnpm --filter @soc/site build
+   cd apps/api
+   pnpm exec wrangler pages deploy ../dashboard/dist --project-name sitewarden-dashboard-production --branch main
+   pnpm exec wrangler pages deploy ../site/dist --project-name sitewarden-site-production --branch main
+   ```
+
+5. **Point your connectors at your own ingest host.** The connection code
+   carries the ingest URL, so once a site is added in your dashboard its code
+   already points at `in.<your-domain>`; nothing else to configure.
+
+Everything in "After the first deploy" applies to your instance too.

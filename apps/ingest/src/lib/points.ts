@@ -3,7 +3,14 @@
  * (layout: packages/shared/src/traffic.ts, ADR 0008). Nothing personal: no
  * IP, no query string, referrer host only.
  */
-import { botName, classifyBot, deviceClass, type BotClass } from "@soc/detections";
+import {
+  adminPath,
+  botName,
+  classifyBot,
+  deviceClass,
+  type BotClass,
+  type EventSource,
+} from "@soc/detections";
 import {
   truncateUtf8,
   type CollectPayload,
@@ -88,15 +95,33 @@ export function collectFields(
   };
 }
 
+/** Files that make up a page, for connectors that can't tell the media type. */
+const ASSET =
+  /\.(css|js|mjs|map|json|xml|txt|csv|pdf|zip|gz|png|jpe?g|gif|webp|avif|svg|ico|bmp|woff2?|ttf|otf|eot|mp[34]|webm|ogg|wav|webmanifest|rss|atom)$/i;
+
+/**
+ * Whether a request brought someone a page. Websites without the snippet
+ * count their visitors this way; the owner's own admin screens don't count.
+ */
+export function isPageLoad(e: ServerEvent): boolean {
+  if (e.type !== "request" || (e.method ?? "GET").toUpperCase() !== "GET") return false;
+  const status = e.status ?? 200;
+  if (!(status >= 200 && status < 300) && status !== 304) return false;
+  if (e.contentType) {
+    if (!/^(text\/html|application\/xhtml\+xml)$/i.test(e.contentType)) return false;
+  } else if (ASSET.test(pathOnly(e.path))) return false;
+  return adminPath({ path: e.path }) === null;
+}
+
 export function eventFields(
   siteDomain: string,
   e: ServerEvent,
-  source: "sdk" | "edge",
+  source: EventSource,
   ctx: { bot: BotClass; visitorHash: string },
 ): TrafficFields {
   return {
     source,
-    kind: e.type,
+    kind: isPageLoad(e) ? "page" : e.type,
     path: pathOnly(e.path),
     country: e.country ?? "",
     asn: e.asn === undefined ? "" : String(e.asn),

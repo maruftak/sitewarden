@@ -14,7 +14,7 @@ import {
   versionDisclosure,
 } from "@soc/scanner";
 import { normaliseDomain } from "@soc/shared";
-import { clientIp, type AppContext, type AppEnv } from "../context.ts";
+import { clientIp, clientNetwork, type AppContext, type AppEnv } from "../context.ts";
 import { validate } from "../lib/validate.ts";
 import { checkLimits } from "../rate-limiter.ts";
 
@@ -69,7 +69,7 @@ const cors: MiddlewareHandler<AppEnv> = async (c, next) => {
 /** Every tool: 30 an hour per address, and Turnstile for the ones that fetch. */
 const guard: MiddlewareHandler<AppEnv> = async (c, next) => {
   const limited = await checkLimits(c.env.RATE_LIMITER, [
-    { key: `tools:${clientIp(c)}`, limit: 30, windowMs: HOUR_MS },
+    { key: `tools:${clientNetwork(c)}`, limit: 30, windowMs: HOUR_MS },
   ]);
   if (!limited.ok) {
     return c.json(

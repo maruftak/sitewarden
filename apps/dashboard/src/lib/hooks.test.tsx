@@ -22,7 +22,13 @@ function respond(body: unknown) {
 }
 
 test("traffic hooks call the site's traffic endpoints", async () => {
-  const spy = respond({ rows: [{ key: "GB", n: 3 }], lastEventAt: null, summary: {}, series: [] });
+  const spy = respond({
+    rows: [{ key: "GB", n: 3 }],
+    lastEventAt: null,
+    sources: [],
+    summary: {},
+    series: [],
+  });
   const { wrapper } = setup();
   const o = renderHook(() => useOverview("o1", "s1", "7d"), { wrapper });
   const b = renderHook(() => useBreakdown("o1", "s1", "24h", "country", "humans", 5), { wrapper });

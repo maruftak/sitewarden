@@ -12,3 +12,10 @@ coverage/
 # Astro generated types
 .astro/
 .lighthouseci/
+
+# pnpm demo
+.demo/
+
+# Python bytecode (connectors/server tests)
+__pycache__/
+*.pyc

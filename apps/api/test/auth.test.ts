@@ -1,3 +1,4 @@
+import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { describe, expect, test } from "vitest";
 import {
   call,
@@ -10,6 +11,7 @@ import {
   sql,
   uniqueEmail,
 } from "./harness.ts";
+import { RateLimiter } from "../src/rate-limiter.ts";
 
 describe("magic link sign-in", () => {
   test("signs in and sets a __Host- session cookie with no Domain", async () => {
@@ -160,6 +162,62 @@ describe("second factor", () => {
     expect(await res.json()).toMatchObject({ code: "reauth_required" });
     expect((await me(jar)).user.twoFactorEnabled).toBe(true);
   });
+});
+
+describe("guessing the second factor", () => {
+  test("is counted per person, whatever address it comes from", async () => {
+    const email = uniqueEmail();
+    const { jar } = await signIn(email);
+    const code = await enableTotp(jar);
+    const stolen = await signIn(email);
+    const statuses: number[] = [];
+    // Every call() comes from a new address.
+    for (let i = 0; i < 14; i++) {
+      const res = await call("/api/auth/two-factor/verify-totp", {
+        jar: stolen.jar,
+        body: { code: String(100_000 + i) },
+      });
+      statuses.push(res.status);
+    }
+    expect(statuses.slice(-4)).toEqual([429, 429, 429, 429]);
+    // Even the right code has to wait now.
+    const right = await call("/api/auth/two-factor/verify-totp", {
+      jar: stolen.jar,
+      body: { code: code() },
+    });
+    expect(right.status).toBe(429);
+    expect(Number(right.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+
+  test("the count survives the limiter being evicted, and is cleared after the window", async () => {
+    const stub = env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName("durable-test"));
+    for (let i = 0; i < 3; i++) expect((await stub.hit(3, 60_000, true)).ok).toBe(true);
+    await runInDurableObject(stub, async (_i, state) => {
+      expect(await state.storage.get("hits")).toHaveLength(3);
+      // A fresh instance over the same storage, as after an eviction.
+      const revived = new RateLimiter(state, env);
+      expect((await revived.hit(3, 60_000, true)).ok).toBe(false);
+    });
+    await runDurableObjectAlarm(stub);
+    expect((await stub.hit(3, 60_000, true)).ok).toBe(true);
+  });
+});
+
+test("addresses in one IPv6 network share a limit", async () => {
+  const statuses = new Set<number>();
+  for (let i = 1; i <= 12; i++) {
+    const res = await call("/api/auth/sign-in/magic-link", {
+      body: { email: uniqueEmail(), callbackURL: "/" },
+      headers: { "x-captcha-response": "pass", "cf-connecting-ip": `2001:db8:ffff:1::${i}` },
+    });
+    statuses.add(res.status);
+  }
+  expect([...statuses]).toEqual([200, 429]);
+});
+
+test("a request body bigger than anything we accept is refused unread", async () => {
+  const res = await call("/api/tools/user-agent", { body: { userAgent: "a".repeat(100_000) } });
+  expect(res.status).toBe(413);
 });
 
 describe("MFA-pending sessions", () => {

@@ -40,6 +40,12 @@ export function formatCount(n: number): string {
   return n < 10_000 ? whole.format(Math.round(n)) : compact.format(n);
 }
 
+/** "35 KB": sizes of downloads. */
+export function formatBytes(bytes: number): string {
+  const kb = bytes / 1000;
+  return kb < 1000 ? `${Math.max(1, Math.round(kb))} KB` : `${(kb / 1000).toFixed(1)} MB`;
+}
+
 export function formatPercent(part: number, total: number): string {
   if (!total) return "0%";
   const p = (part / total) * 100;

@@ -42,6 +42,7 @@ describe("traffic routes (local dev store)", () => {
     const s = await siteWithTraffic();
     expect(await (await call(`${s.base}/status`, { jar: s.jar })).json()).toEqual({
       lastEventAt: null,
+      sources: [],
     });
     const overview = (await (await call(`${s.base}/overview`, { jar: s.jar })).json()) as {
       summary: { pageviews: number };
@@ -89,6 +90,14 @@ describe("traffic routes (local dev store)", () => {
     });
     expect(overview.series.reduce((n, p) => n + p.pageviews, 0)).toBe(2);
     expect(overview.lastEventAt).toBe(now - 10_000);
+    const status = (await (await call(`${s.base}/status`, { jar: s.jar })).json()) as {
+      lastEventAt: number;
+      sources: { source: string; ts: number }[];
+    };
+    expect(status.lastEventAt).toBe(now - 10_000);
+    expect(status.sources).toHaveLength(2);
+    expect(status.sources).toContainEqual({ source: "sdk", ts: now - 10_000 });
+    expect(status.sources).toContainEqual({ source: "snippet", ts: now - 30_000 });
 
     const countries = (await (
       await call(`${s.base}/breakdown?dim=country&audience=humans`, { jar: s.jar })

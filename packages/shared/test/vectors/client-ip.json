@@ -1,0 +1,201 @@
+{
+  "comment": "Shared by every server-side connector: connection address and headers -> the visitor's address.",
+  "cases": [
+    {
+      "why": "direct connection",
+      "remote": "203.0.113.7",
+      "headers": {},
+      "ip": "203.0.113.7",
+      "cloudflare": false
+    },
+    {
+      "why": "direct connection forging every header",
+      "remote": "203.0.113.7",
+      "headers": {
+        "cf-connecting-ip": "8.8.8.8",
+        "x-forwarded-for": "8.8.4.4",
+        "x-real-ip": "1.1.1.1"
+      },
+      "ip": "203.0.113.7",
+      "cloudflare": false
+    },
+    {
+      "why": "through Cloudflare",
+      "remote": "104.16.1.1",
+      "headers": {
+        "cf-connecting-ip": "198.51.100.23",
+        "x-forwarded-for": "198.51.100.23"
+      },
+      "ip": "198.51.100.23",
+      "cloudflare": true
+    },
+    {
+      "why": "through Cloudflare over IPv6",
+      "remote": "2400:cb00::1",
+      "headers": {
+        "cf-connecting-ip": "2001:DB8::5"
+      },
+      "ip": "2001:db8::5",
+      "cloudflare": true
+    },
+    {
+      "why": "from Cloudflare without its header",
+      "remote": "104.16.1.1",
+      "headers": {},
+      "ip": "104.16.1.1",
+      "cloudflare": true
+    },
+    {
+      "why": "local proxy",
+      "remote": "127.0.0.1",
+      "headers": {
+        "x-forwarded-for": "198.51.100.23"
+      },
+      "ip": "198.51.100.23",
+      "cloudflare": false
+    },
+    {
+      "why": "local proxy appended to a forged list",
+      "remote": "127.0.0.1",
+      "headers": {
+        "x-forwarded-for": "8.8.8.8, 198.51.100.23"
+      },
+      "ip": "198.51.100.23",
+      "cloudflare": false
+    },
+    {
+      "why": "two local proxies",
+      "remote": "10.0.0.2",
+      "headers": {
+        "x-forwarded-for": "8.8.8.8, 198.51.100.23, 10.0.0.9"
+      },
+      "ip": "198.51.100.23",
+      "cloudflare": false
+    },
+    {
+      "why": "Cloudflare, then a local proxy",
+      "remote": "127.0.0.1",
+      "headers": {
+        "cf-connecting-ip": "198.51.100.23",
+        "x-forwarded-for": "198.51.100.23, 172.70.1.1"
+      },
+      "ip": "198.51.100.23",
+      "cloudflare": true
+    },
+    {
+      "why": "local proxy passing on a forged Cloudflare header",
+      "remote": "127.0.0.1",
+      "headers": {
+        "cf-connecting-ip": "8.8.8.8",
+        "x-forwarded-for": "198.51.100.23"
+      },
+      "ip": "198.51.100.23",
+      "cloudflare": false
+    },
+    {
+      "why": "local proxy that only sets X-Real-IP",
+      "remote": "127.0.0.1",
+      "headers": {
+        "x-real-ip": "198.51.100.23"
+      },
+      "ip": "198.51.100.23",
+      "cloudflare": false
+    },
+    {
+      "why": "junk in the list stops the walk",
+      "remote": "127.0.0.1",
+      "headers": {
+        "x-forwarded-for": "8.8.8.8, <script>, 10.0.0.9"
+      },
+      "ip": "127.0.0.1",
+      "cloudflare": false
+    },
+    {
+      "why": "a port is junk too",
+      "remote": "127.0.0.1",
+      "headers": {
+        "x-forwarded-for": "198.51.100.23:1234"
+      },
+      "ip": "127.0.0.1",
+      "cloudflare": false
+    },
+    {
+      "why": "IPv4 written as IPv6",
+      "remote": "::ffff:203.0.113.7",
+      "headers": {
+        "x-forwarded-for": "8.8.8.8"
+      },
+      "ip": "203.0.113.7",
+      "cloudflare": false
+    },
+    {
+      "why": "loopback written as IPv6-mapped",
+      "remote": "::ffff:127.0.0.1",
+      "headers": {
+        "x-forwarded-for": "198.51.100.23"
+      },
+      "ip": "198.51.100.23",
+      "cloudflare": false
+    },
+    {
+      "why": "IPv6 loopback",
+      "remote": "::1",
+      "headers": {
+        "x-forwarded-for": "2001:db8::9"
+      },
+      "ip": "2001:db8::9",
+      "cloudflare": false
+    },
+    {
+      "why": "container network",
+      "remote": "172.17.0.1",
+      "headers": {
+        "x-forwarded-for": "198.51.100.23"
+      },
+      "ip": "198.51.100.23",
+      "cloudflare": false
+    },
+    {
+      "why": "just outside a private range",
+      "remote": "172.32.0.1",
+      "headers": {
+        "x-forwarded-for": "8.8.8.8"
+      },
+      "ip": "172.32.0.1",
+      "cloudflare": false
+    },
+    {
+      "why": "someone on the same network",
+      "remote": "192.168.1.20",
+      "headers": {},
+      "ip": "192.168.1.20",
+      "cloudflare": false
+    },
+    {
+      "why": "no connection address",
+      "remote": "",
+      "headers": {
+        "x-forwarded-for": "8.8.8.8"
+      },
+      "ip": "unknown",
+      "cloudflare": false
+    },
+    {
+      "why": "not an address",
+      "remote": "999.1.1.1",
+      "headers": {},
+      "ip": "unknown",
+      "cloudflare": false
+    },
+    {
+      "why": "straight to Cloudflare's own address range, forged list",
+      "remote": "127.0.0.1",
+      "headers": {
+        "x-forwarded-for": "172.70.1.1, 198.51.100.23",
+        "cf-connecting-ip": "8.8.8.8"
+      },
+      "ip": "198.51.100.23",
+      "cloudflare": false
+    }
+  ]
+}

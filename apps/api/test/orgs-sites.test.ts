@@ -160,6 +160,35 @@ describe("sites", () => {
     );
   });
 
+  test("without a method, looks everywhere and keeps the way that worked", async () => {
+    const o = await owner();
+    const { site } = await addSite(o, "verify-any.example.com");
+    const check = async () =>
+      (
+        await call(`/api/orgs/${o.orgId}/sites/${site.id}/verify`, {
+          jar: o.jar,
+          csrf: o.csrf,
+          body: {},
+        })
+      ).json();
+    net.dns["verify-any.example.com"] = { A: ["93.184.215.14"] };
+    net.http["https://verify-any.example.com/"] = () => new Response("<html></html>");
+    const url = `https://verify-any.example.com${site.verification.filePath}`;
+    net.http[url] = () => new Response("", { status: 404 });
+    expect(await check()).toMatchObject({
+      verified: false,
+      reason: expect.stringContaining("didn't find any proof yet"),
+      tried: [{ method: "file" }, { method: "meta" }, { method: "dns" }],
+    });
+    // A connector went live on the website: it answers this address by itself.
+    net.http[url] = () => new Response(site.verification.fileContent);
+    expect(await check()).toEqual({ verified: true });
+    const after = (await (
+      await call(`/api/orgs/${o.orgId}/sites/${site.id}`, { jar: o.jar })
+    ).json()) as { site: { verifyMethod: string } };
+    expect(after.site.verifyMethod).toBe("file");
+  });
+
   test("verification failure explains why and changes nothing", async () => {
     const o = await owner();
     const { site } = await addSite(o, "verify-fail.example.com");
@@ -170,7 +199,7 @@ describe("sites", () => {
       csrf: o.csrf,
       body: { method: "meta" },
     });
-    expect(await res.json()).toEqual({
+    expect(await res.json()).toMatchObject({
       verified: false,
       reason: "The meta tag was not found on your homepage",
     });

@@ -94,7 +94,8 @@ let ipCounter = 0;
 export async function call(path: string, opts: CallOptions = {}): Promise<Response> {
   const method = opts.method ?? (opts.body === undefined ? "GET" : "POST");
   ipCounter += 1;
-  const ip = `2001:db8::${ipCounter.toString(16)}`;
+  // A new network each time: per-address limits count IPv6 by /64.
+  const ip = `2001:db8:0:${ipCounter.toString(16)}::1`;
   const headers = new Headers({ origin: ORIGIN, "cf-connecting-ip": ip, ...opts.headers });
   if (opts.body !== undefined) headers.set("content-type", "application/json");
   if (opts.jar) headers.set("cookie", opts.jar.header());

@@ -1,0 +1,69 @@
+{
+  "comment": "Shared by every connector language. Made-up keys.",
+  "valid": [
+    {
+      "code": "sw1.eyJlIjoiaHR0cHM6Ly9pbi5leGFtcGxlLmNvbSIsImsiOiJwa19saXZlXzAxMjM0NTY3ODlhYjAxMjM0NTY3ODlhYiIsInMiOiJza19saXZlX3ZlY3Rvci1vbmx5LW5vdC1hLXJlYWwta2V5XzAxMjM0NTY3ODkifQ.242dd7b7",
+      "connection": {
+        "endpoint": "https://in.example.com",
+        "siteKey": "pk_live_0123456789ab0123456789ab",
+        "secretKey": "sk_live_vector-only-not-a-real-key_0123456789"
+      }
+    },
+    {
+      "code": "sw1.eyJlIjoiaHR0cDovLzEyNy4wLjAuMTo4Nzg4IiwiayI6InBrX2xpdmVfMDEyMzQ1Njc4OWFiMDEyMzQ1Njc4OWFiIiwicyI6InNrX2xpdmVfdmVjdG9yLW9ubHktbm90LWEtcmVhbC1rZXlfMDEyMzQ1Njc4OSJ9.31faf96e",
+      "connection": {
+        "endpoint": "http://127.0.0.1:8788",
+        "siteKey": "pk_live_0123456789ab0123456789ab",
+        "secretKey": "sk_live_vector-only-not-a-real-key_0123456789"
+      }
+    },
+    {
+      "code": "sw1.eyJlIjoiaHR0cHM6Ly9pbi5leGFtcGxlLmNvbSIsImsiOiJwa19saXZlXzAxMjM0NTY3ODlhYjAxMjM0NTY3ODlhYiIsInMiOiJza19saXZlX3ZlY3Rvci1vbmx5LW5vdC1hLXJlYWwta2V5XzAxMjM0NTY3ODkiLCJ2IjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYifQ.d4d6bbf1",
+      "connection": {
+        "endpoint": "https://in.example.com",
+        "siteKey": "pk_live_0123456789ab0123456789ab",
+        "secretKey": "sk_live_vector-only-not-a-real-key_0123456789",
+        "verifyToken": "0123456789abcdef0123456789abcdef"
+      }
+    }
+  ],
+  "tokenIgnored": {
+    "why": "a token that would be unsafe to print on a page is left out",
+    "code": "sw1.eyJlIjoiaHR0cHM6Ly9pbi5leGFtcGxlLmNvbSIsImsiOiJwa19saXZlXzAxMjM0NTY3ODlhYjAxMjM0NTY3ODlhYiIsInMiOiJza19saXZlX3ZlY3Rvci1vbmx5LW5vdC1hLXJlYWwta2V5XzAxMjM0NTY3ODkiLCJ2IjoiPHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0PiJ9.a3a37073",
+    "connection": {
+      "endpoint": "https://in.example.com",
+      "siteKey": "pk_live_0123456789ab0123456789ab",
+      "secretKey": "sk_live_vector-only-not-a-real-key_0123456789"
+    }
+  },
+  "invalid": [
+    {
+      "why": "empty",
+      "code": ""
+    },
+    {
+      "why": "something else",
+      "code": "sk_live_abc"
+    },
+    {
+      "why": "lost its end",
+      "code": "sw1.eyJlIjoiaHR0cHM6Ly9pbi5leGFtcGxlLmNvbSIsImsiOiJwa19saXZlXzAxMjM0NTY3ODlhYjAxMjM0NTY3ODlhYiIsInMiOiJza19saXZlX3ZlY3Rvci1vbmx5LW5vdC1hLXJlYWwta2V5XzAxMjM0NTY3ODk"
+    },
+    {
+      "why": "a letter changed",
+      "code": "sw1.fyJlIjoiaHR0cHM6Ly9pbi5leGFtcGxlLmNvbSIsImsiOiJwa19saXZlXzAxMjM0NTY3ODlhYjAxMjM0NTY3ODlhYiIsInMiOiJza19saXZlX3ZlY3Rvci1vbmx5LW5vdC1hLXJlYWwta2V5XzAxMjM0NTY3ODkifQ.242dd7b7"
+    },
+    {
+      "why": "wrong checksum",
+      "code": "sw1.eyJlIjoiaHR0cHM6Ly9pbi5leGFtcGxlLmNvbSIsImsiOiJwa19saXZlXzAxMjM0NTY3ODlhYjAxMjM0NTY3ODlhYiIsInMiOiJza19saXZlX3ZlY3Rvci1vbmx5LW5vdC1hLXJlYWwta2V5XzAxMjM0NTY3ODkifQ.00000000"
+    },
+    {
+      "why": "plain http to somewhere else",
+      "code": "sw1.eyJlIjoiaHR0cDovL2luLmV4YW1wbGUuY29tIiwiayI6InBrX2xpdmVfMDEyMzQ1Njc4OWFiMDEyMzQ1Njc4OWFiIiwicyI6InNrX2xpdmVfdmVjdG9yLW9ubHktbm90LWEtcmVhbC1rZXlfMDEyMzQ1Njc4OSJ9.58110485"
+    },
+    {
+      "why": "keys the wrong way round",
+      "code": "sw1.eyJlIjoiaHR0cHM6Ly9pbi5leGFtcGxlLmNvbSIsImsiOiJza19saXZlX3ZlY3Rvci1vbmx5LW5vdC1hLXJlYWwta2V5XzAxMjM0NTY3ODkiLCJzIjoic2tfbGl2ZV92ZWN0b3Itb25seS1ub3QtYS1yZWFsLWtleV8wMTIzNDU2Nzg5In0.226c1bfd"
+    }
+  ]
+}

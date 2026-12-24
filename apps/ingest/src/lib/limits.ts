@@ -44,10 +44,26 @@ async function allowed(
   return memoryLimit(key, fallback.limit, fallback.periodMs);
 }
 
-/** Returns the retry delay in seconds, or 0 when the request may proceed. */
-export async function checkIngestLimits(env: Env, ip: string, publicKey: string): Promise<number> {
-  if (!(await allowed(env.LIMIT_IP, `ip:${ip}`, IP_LIMIT))) return IP_LIMIT.periodMs / 1000;
-  if (!(await allowed(env.LIMIT_KEY, `key:${publicKey}`, KEY_LIMIT)))
-    return KEY_LIMIT.periodMs / 1000;
-  return 0;
+const ipLimited = async (env: Env, key: string) =>
+  (await allowed(env.LIMIT_IP, key, IP_LIMIT)) ? 0 : IP_LIMIT.periodMs / 1000;
+const keyLimited = async (env: Env, key: string) =>
+  (await allowed(env.LIMIT_KEY, key, KEY_LIMIT)) ? 0 : KEY_LIMIT.periodMs / 1000;
+
+/*
+ * Each returns the retry delay in seconds, or 0 when the request may proceed.
+ * Public keys are public: browser beacons, refused calls and signed calls are
+ * counted apart, so nobody can use up a site's allowance for real events and
+ * blind its monitoring.
+ */
+
+/** Browser beacons: per visitor address and per site. */
+export async function beaconLimit(env: Env, ip: string, publicKey: string): Promise<number> {
+  return (await ipLimited(env, `ip:${ip}`)) || (await keyLimited(env, `key:${publicKey}`));
 }
+
+/** Calls whose signature checked out, per site and kind of call. */
+export const signedLimit = (env: Env, kind: "events" | "lists", publicKey: string) =>
+  keyLimited(env, `${kind}:${publicKey}`);
+
+/** Calls that were refused, per address. */
+export const rejectedLimit = (env: Env, ip: string) => ipLimited(env, `refused:${ip}`);

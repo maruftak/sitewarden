@@ -10,3 +10,6 @@ e2e/.state/
 e2e/screens/
 .astro/
 .lighthouseci/
+# Built from packages/edge-connector (pnpm --filter @soc/connectors build)
+connectors/cloudflare/worker.js
+.demo/

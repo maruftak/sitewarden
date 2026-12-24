@@ -3,8 +3,8 @@ import { and, gt, isNull, or } from "drizzle-orm";
 import { createDb, schema } from "@soc/db";
 import { PUBLIC_KEY_RE } from "@soc/shared";
 import { fail, type IngestEnv } from "../context.ts";
-import { siteForKey } from "../lib/keys.ts";
-import { verifySignature } from "../lib/signature.ts";
+import { signedLimit } from "../lib/limits.ts";
+import { authenticate } from "../lib/authenticate.ts";
 
 const CACHE_S = 30;
 const cacheUrl = (siteId: string) => `https://ingest-cache.internal/blocklist/${siteId}`;
@@ -16,16 +16,11 @@ const cacheUrl = (siteId: string) => `https://ingest-cache.internal/blocklist/${
 export const blocklistRoutes = new Hono<IngestEnv>().get("/", async (c) => {
   const key = c.req.header("x-site-key") ?? "";
   if (!PUBLIC_KEY_RE.test(key)) return fail(c, 401, "unknown_key");
-  const site = await siteForKey(c.env, c.executionCtx, key);
-  if (!site?.verified) return fail(c, 401, "unknown_key");
-  const signed = await verifySignature(
-    site.secretKeyHash,
-    c.req.header("x-timestamp"),
-    c.req.header("x-signature"),
-    "",
-    Date.now(),
-  );
-  if (!signed.ok) return fail(c, 401, signed.reason);
+  const auth = await authenticate(c, key, "", Date.now());
+  if (!auth.ok) return auth.res;
+  const { site } = auth;
+  const retry = await signedLimit(c.env, "lists", key);
+  if (retry) return c.json({ error: "rate_limited" }, 429, { "retry-after": String(retry) });
 
   const cache = caches.default;
   const hit = await cache.match(cacheUrl(site.siteId));

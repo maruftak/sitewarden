@@ -35,6 +35,7 @@ export {
 export type { DevTraffic } from "./dev-traffic.ts";
 export {
   DEFAULT_LIMIT,
+  MAX_GROUPS,
   MAX_LIMIT,
   NotFoundError,
   OrgScope,
@@ -176,16 +177,18 @@ export interface Database {
   ipReputation: {
     get(ipOrCidr: string): Promise<IpReputation | null>;
     /**
-     * Counts one more incident from this address (on any site). Only the IP,
-     * categories and a count are kept: never which site or org.
+     * Notes an incident from this address. `newSite` says whether the calling
+     * site hasn't reported it this week: only then does the count of sites
+     * grow, so one site's repeat visitor never looks like a wide campaign.
+     * Only the IP, categories and that count are kept: never which site or org.
      */
-    record(ip: string, categories: string[], now?: number): Promise<IpReputation>;
+    record(ip: string, categories: string[], newSite: boolean, now?: number): Promise<IpReputation>;
   };
 }
 
 const MAX_MEMBERSHIPS = 200;
-const REPUTATION_WINDOW_MS = 7 * 86_400_000;
-/** Three incidents in a week reach the "known malicious" line (INT-001: 70). */
+export const REPUTATION_WINDOW_MS = 7 * 86_400_000;
+/** Three sites attacked in a week reach the "known malicious" line (INT-001: 70). */
 const REPUTATION_PER_SIGHTING = 25;
 /** Owners notified on account recovery. Bounds email use and per-invocation subrequests. */
 const MAX_RECOVERY_CONTACTS = 20;
@@ -507,7 +510,7 @@ export function createDb(env: DbEnv): Database {
           .limit(1);
         return rows[0] ?? null;
       },
-      async record(ip, categories, now = Date.now()) {
+      async record(ip, categories, newSite, now = Date.now()) {
         const [current] = await db
           .select()
           .from(ipReputation)
@@ -515,7 +518,7 @@ export function createDb(env: DbEnv): Database {
           .limit(1);
         // A week-old sighting no longer says much: start counting again.
         const fresh = !current || now - current.lastSeen > REPUTATION_WINDOW_MS;
-        const seen = fresh ? 1 : current.seenOnSitesCount + 1;
+        const seen = fresh ? 1 : current.seenOnSitesCount + (newSite ? 1 : 0);
         const merged = [...new Set([...(fresh ? [] : current.categories), ...categories])].slice(
           0,
           20,

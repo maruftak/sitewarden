@@ -44,7 +44,8 @@ export class UnsafeTargetError extends Error {
 }
 
 const DEFAULTS = { timeoutMs: 5000, maxBytes: 256 * 1024, maxRedirects: 3 } as const;
-const USER_AGENT = "Mozilla/5.0 (compatible; SOCPlatformVerifier/1.0)";
+const USER_AGENT =
+  "Mozilla/5.0 (compatible; SiteWarden/1.0; +https://github.com/maruftak/sitewarden)";
 
 function sameSite(a: string, b: string): boolean {
   const strip = (h: string) => h.replace(/^www\./, "");
@@ -55,8 +56,12 @@ export async function assertPublicHost(host: string, dohUrl?: string): Promise<v
   const [v4, v6] = await Promise.all([resolve(host, "A", dohUrl), resolve(host, "AAAA", dohUrl)]);
   // CNAME chains appear in Answer with other types; resolve() filters to A/AAAA only.
   const ips = [...v4, ...v6];
-  if (ips.length === 0) throw new UnsafeTargetError("Domain does not resolve");
-  if (!ips.every(isPublicIp)) throw new UnsafeTargetError("Domain resolves to a private address");
+  if (ips.length === 0)
+    throw new UnsafeTargetError(
+      "This domain has no address yet. Check the spelling, or its DNS settings",
+    );
+  if (!ips.every(isPublicIp))
+    throw new UnsafeTargetError("This domain points to a private address, which we never visit");
 }
 
 async function readCapped(

@@ -2,8 +2,8 @@
 // IndexNow key file, which depend on deployment settings (SPEC §12, §13).
 import { mkdirSync, writeFileSync } from "node:fs";
 
-const site = process.env.SITE_URL ?? "https://soc-platform.pages.dev";
-const app = process.env.PUBLIC_APP_ORIGIN ?? "https://app.soc-platform.pages.dev";
+const site = process.env.SITE_URL ?? "https://sitewarden.example";
+const app = process.env.PUBLIC_APP_ORIGIN ?? "https://app.sitewarden.example";
 const contact = process.env.PUBLIC_SECURITY_EMAIL ?? "security@example.com";
 const dist = new URL("../dist/", import.meta.url);
 

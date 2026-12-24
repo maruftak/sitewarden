@@ -5,8 +5,13 @@
  * per Cloudflare location to stay inside 10,000 queries/day (ADR 0009).
  */
 import {
+  AE_SERVED,
+  AE_VIEW,
   aeColumn,
   idSchema,
+  topVisits,
+  visitCounts,
+  visitTotals,
   type LiveRow,
   type SeriesPoint,
   type TopRow,
@@ -41,16 +46,19 @@ export function rangeWhere(siteId: string, from: number, to: number): string {
 }
 
 const sumIf = (cond: string) => `sumIf(${weighted}, ${cond})`;
+const IS_REQUEST = `(${c("kind")} = 'request' OR ${c("kind")} = 'page')`;
+
+const DAY = "toUnixTimestamp(toStartOfInterval(timestamp, INTERVAL '1440' MINUTE))";
 
 export const sql = {
   summary: (ds: string, siteId: string, from: number, to: number) =>
-    `SELECT ${sumIf(`${c("kind")} = 'pageview'`)} AS pageviews, ${sumIf(`${c("kind")} = 'request'`)} AS requests, ${sumIf(`${c("bot")} != 'human'`)} AS bots, ${sumIf(`${c("rules")} != ''`)} AS attacks FROM ${ds} WHERE ${rangeWhere(siteId, from, to)}`,
+    `SELECT ${DAY} AS t, ${sumIf(AE_VIEW)} AS views, ${sumIf(AE_SERVED)} AS served, ${sumIf(IS_REQUEST)} AS requests, ${sumIf(`${c("bot")} != 'human'`)} AS bots, ${sumIf(`${c("rules")} != ''`)} AS attacks FROM ${ds} WHERE ${rangeWhere(siteId, from, to)} GROUP BY t`,
   visitors: (ds: string, siteId: string, from: number, to: number) =>
-    `SELECT count(DISTINCT ${c("visitor")}) AS visitors FROM ${ds} WHERE ${rangeWhere(siteId, from, to)} AND ${c("kind")} = 'pageview' AND ${c("visitor")} != ''`,
+    `SELECT ${DAY} AS t, ${c("kind")} AS kind, count(DISTINCT ${c("visitor")}) AS visitors FROM ${ds} WHERE ${rangeWhere(siteId, from, to)} AND (${AE_VIEW} OR ${AE_SERVED}) AND ${c("visitor")} != '' GROUP BY t, kind`,
   series: (ds: string, siteId: string, from: number, to: number, bucketMs: number) => {
     const minutes = int(bucketMs / 60_000, "bucket");
     if (minutes < 1) throw new AeQueryError("invalid bucket");
-    return `SELECT toUnixTimestamp(toStartOfInterval(timestamp, INTERVAL '${minutes}' MINUTE)) AS t, ${sumIf(`${c("kind")} = 'pageview'`)} AS pageviews, ${sumIf(`${c("kind")} = 'request'`)} AS requests, ${sumIf(`${c("bot")} != 'human'`)} AS bots, ${sumIf(`${c("rules")} != ''`)} AS attacks FROM ${ds} WHERE ${rangeWhere(siteId, from, to)} GROUP BY t ORDER BY t`;
+    return `SELECT toUnixTimestamp(toStartOfInterval(timestamp, INTERVAL '${minutes}' MINUTE)) AS t, ${sumIf(AE_VIEW)} AS views, ${sumIf(AE_SERVED)} AS served, ${sumIf(IS_REQUEST)} AS requests, ${sumIf(`${c("bot")} != 'human'`)} AS bots, ${sumIf(`${c("rules")} != ''`)} AS attacks FROM ${ds} WHERE ${rangeWhere(siteId, from, to)} GROUP BY t ORDER BY t`;
   },
   top: (
     ds: string,
@@ -64,14 +72,17 @@ export const sql = {
     const col = c(dim);
     const conds = [rangeWhere(siteId, from, to)];
     if (dim !== "path") conds.push(`${col} != ''`);
-    if (audience === "humans") conds.push(`${c("bot")} = 'human'`);
+    if (audience === "humans") {
+      conds.push(`${c("bot")} = 'human'`, `(${AE_VIEW} OR ${AE_SERVED})`);
+      return `SELECT ${col} AS key, ${sumIf(AE_VIEW)} AS views, ${sumIf(AE_SERVED)} AS served FROM ${ds} WHERE ${conds.join(" AND ")} GROUP BY key ORDER BY views DESC, served DESC, key ASC LIMIT ${int(limit, "limit")}`;
+    }
     if (audience === "bots") conds.push(`${c("bot")} != 'human'`);
     return `SELECT ${col} AS key, SUM(${weighted}) AS n FROM ${ds} WHERE ${conds.join(" AND ")} GROUP BY key ORDER BY n DESC, key ASC LIMIT ${int(limit, "limit")}`;
   },
   live: (ds: string, siteId: string, limit: number) =>
     `SELECT toUnixTimestamp(timestamp) AS ts, ${c("source")} AS source, ${c("kind")} AS kind, ${c("path")} AS path, ${c("country")} AS country, ${c("asn")} AS asn, ${c("bot")} AS bot, ${c("botName")} AS botName, ${c("device")} AS device, ${c("method")} AS method, ${c("status")} AS status, ${c("rules")} AS rules FROM ${ds} WHERE index1 = ${site(siteId)} AND timestamp > NOW() - INTERVAL '1' DAY ORDER BY timestamp DESC LIMIT ${int(limit, "limit")}`,
   last: (ds: string, siteId: string) =>
-    `SELECT toUnixTimestamp(max(timestamp)) AS ts FROM ${ds} WHERE index1 = ${site(siteId)} AND timestamp > NOW() - INTERVAL '90' DAY`,
+    `SELECT ${c("source")} AS source, toUnixTimestamp(max(timestamp)) AS ts FROM ${ds} WHERE index1 = ${site(siteId)} AND timestamp > NOW() - INTERVAL '90' DAY GROUP BY source`,
 };
 
 type Row = Record<string, unknown>;
@@ -79,6 +90,11 @@ export type QueryFn = (query: string, ttlS: number) => Promise<Row[]>;
 
 const num = (v: unknown) => Number(v ?? 0) || 0;
 const str = (v: unknown) => (typeof v === "string" ? v : String(v ?? ""));
+const visitRow = (r: Row) => ({
+  t: num(r.t) * 1000,
+  views: num(r.views),
+  served: num(r.served),
+});
 
 export interface AeOptions {
   accountId: string;
@@ -129,23 +145,31 @@ export function aeStore(dataset: string, query: QueryFn): TrafficStore {
   if (!DATASET_RE.test(dataset)) throw new AeQueryError("invalid dataset");
   return {
     async summary(siteId, from, to): Promise<TrafficSummary> {
-      const [[s], [v]] = await Promise.all([
+      const [days, people] = await Promise.all([
         query(sql.summary(dataset, siteId, from, to), TTL.report),
         query(sql.visitors(dataset, siteId, from, to), TTL.report),
       ]);
+      const total = (key: string) => days.reduce((n, r) => n + num(r[key]), 0);
       return {
-        pageviews: num(s?.pageviews),
-        visitors: num(v?.visitors),
-        requests: num(s?.requests),
-        botRequests: num(s?.bots),
-        attacks: num(s?.attacks),
+        ...visitTotals(
+          days.map(visitRow),
+          people.map((r) => ({
+            t: num(r.t) * 1000,
+            kind: str(r.kind),
+            visitors: num(r.visitors),
+          })),
+        ),
+        requests: total("requests"),
+        botRequests: total("bots"),
+        attacks: total("attacks"),
       };
     },
     async series(siteId, from, to, bucketMs): Promise<SeriesPoint[]> {
       const rows = await query(sql.series(dataset, siteId, from, to, bucketMs), TTL.report);
-      return rows.map((r) => ({
+      const pageviews = visitCounts(rows.map(visitRow));
+      return rows.map((r, i) => ({
         t: num(r.t) * 1000,
-        pageviews: num(r.pageviews),
+        pageviews: pageviews[i] ?? 0,
         requests: num(r.requests),
         bots: num(r.bots),
         attacks: num(r.attacks),
@@ -156,6 +180,10 @@ export function aeStore(dataset: string, query: QueryFn): TrafficStore {
         sql.top(dataset, siteId, from, to, dim, audience, limit),
         TTL.report,
       );
+      if (audience === "humans")
+        return topVisits(
+          rows.map((r) => ({ key: str(r.key), views: num(r.views), served: num(r.served) })),
+        );
       return rows.map((r) => ({ key: str(r.key), n: num(r.n) }));
     },
     async live(siteId, limit): Promise<LiveRow[]> {
@@ -175,10 +203,11 @@ export function aeStore(dataset: string, query: QueryFn): TrafficStore {
         rules: str(r.rules),
       }));
     },
-    async lastEventAt(siteId) {
-      const [row] = await query(sql.last(dataset, siteId), TTL.live);
-      const ts = num(row?.ts);
-      return ts > 0 ? ts * 1000 : null;
+    async lastSeen(siteId) {
+      const rows = await query(sql.last(dataset, siteId), TTL.live);
+      return rows
+        .map((r) => ({ source: str(r.source), ts: num(r.ts) * 1000 }))
+        .filter((r) => r.ts > 0);
     },
   };
 }

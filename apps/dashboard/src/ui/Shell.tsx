@@ -35,7 +35,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3 sm:px-6">
           <Link to="/" className="flex items-center gap-2 font-semibold tracking-tight">
             <img src="/favicon.svg" alt="" className="size-6" />
-            <span>SOC Platform</span>
+            <span>SiteWarden</span>
           </Link>
           {memberships.length > 1 && params.orgId ? (
             <label className="flex items-center gap-2 text-sm text-ink-soft">

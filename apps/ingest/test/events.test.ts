@@ -147,10 +147,10 @@ describe("POST /v1/events", () => {
     expect((await signedEvents(site, big)).res.status).toBe(413);
   });
 
-  test("per-key limit answers 429 before any work", async () => {
+  test("a site over its own limit gets 429, and nothing is counted", async () => {
     const site = await makeSite();
     const deny = {
-      limit: async ({ key }: { key: string }) => ({ success: !key.startsWith("key:") }),
+      limit: async ({ key }: { key: string }) => ({ success: !key.startsWith("events:") }),
     };
     const { res } = await signedEvents(
       site,

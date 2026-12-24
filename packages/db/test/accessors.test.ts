@@ -235,20 +235,28 @@ test("many rows insert in chunks under the bind-parameter limit, all in scope", 
   expect(await scope.count(schema.securityEvents)).toBe(50);
 });
 
-test("ipReputation.record counts sightings, merges categories and restarts after a week", async () => {
+test("ipReputation.record counts sites, merges categories and restarts after a week", async () => {
   const r = db().ipReputation;
   const ip = "198.51.100.250";
   const t = 1_800_000_000_000;
-  expect(await r.record(ip, ["brute_force"], t)).toMatchObject({ score: 25, seenOnSitesCount: 1 });
-  await r.record(ip, ["sqli"], t + 1000);
-  const third = await r.record(ip, ["sqli"], t + 2000);
+  expect(await r.record(ip, ["brute_force"], true, t)).toMatchObject({
+    score: 25,
+    seenOnSitesCount: 1,
+  });
+  // The same site again: worth noting, but not another site.
+  expect(await r.record(ip, ["sqli"], false, t + 500)).toMatchObject({
+    score: 25,
+    seenOnSitesCount: 1,
+  });
+  await r.record(ip, ["sqli"], true, t + 1000);
+  const third = await r.record(ip, ["sqli"], true, t + 2000);
   expect(third).toMatchObject({
     score: 75,
     seenOnSitesCount: 3,
     categories: ["brute_force", "sqli"],
   });
   expect(await r.get(ip)).toMatchObject({ score: 75 });
-  expect(await r.record(ip, ["scan"], t + 8 * 86_400_000)).toMatchObject({
+  expect(await r.record(ip, ["scan"], false, t + 8 * 86_400_000)).toMatchObject({
     score: 25,
     seenOnSitesCount: 1,
     categories: ["scan"],

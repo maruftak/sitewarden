@@ -1,12 +1,17 @@
-# gitleaks' default rules, plus one narrow exception: the local E2E start
-# scripts pass fixed, non-secret values ("e2e-...") to Workers that only ever
-# run on 127.0.0.1. Real secrets go in `wrangler secret put` (SPEC §12).
+# gitleaks' default rules, plus one allowlist for fixed, non-secret test values.
+# A single [allowlist] with path patterns, which every gitleaks version honours
+# (an array of [[allowlists]] is ignored by the version the CI action runs, which
+# let the fixtures below leak). Real secrets go in `wrangler secret put`
+# (SPEC §12), never the repo.
 [extend]
 useDefault = true
 
 [allowlist]
-description = "Fixed test values in the local E2E start scripts"
-regexTarget = "line"
-regexes = ['''^\s*--var [A-Z_]+:e2e-[A-Za-z0-9-]+''']
-paths = ['''e2e/start-[a-z]+\.sh''']
-condition = "AND"
+description = "Fixed, non-secret test values: the local E2E start scripts, and the fixture site keys, secret keys and connection codes in tests and in the shared test vectors the connectors are checked against."
+paths = [
+  '''e2e/start-[a-z]+\.sh''',
+  '''.*\.test\.(ts|tsx)$''',
+  '''(^|/)test/.*''',
+  '''(^|/)tests/.*''',
+  '''(^|/)test_agent\.py$''',
+]

@@ -4,7 +4,7 @@ import { magicLink } from "better-auth/plugins/magic-link";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { passkey } from "@better-auth/passkey";
 import { createAuthAdapter, createDb } from "@soc/db";
-import { deviceLabel, newId, PRODUCT_SLUG } from "@soc/shared";
+import { deviceLabel, newId, PRODUCT_NAME } from "@soc/shared";
 import type { Config, Env } from "./env.ts";
 import { sendMail } from "./lib/mail.ts";
 
@@ -39,7 +39,7 @@ async function newDeviceNotice(env: Env, config: Config, s: NewSession): Promise
       to: email,
       subject: `New sign-in from ${label}`,
       text: [
-        `Your ${PRODUCT_SLUG} account was signed in from ${label} at ${when} UTC${s.ipAddress ? ` (IP address ${s.ipAddress})` : ""}.`,
+        `Your ${PRODUCT_NAME} account was signed in from ${label} at ${when} UTC${s.ipAddress ? ` (IP address ${s.ipAddress})` : ""}.`,
         "",
         "If this was you, there's nothing to do.",
         "",
@@ -129,7 +129,7 @@ function buildAuth(env: Env, config: Config) {
   const appUrl = new URL(config.APP_ORIGIN);
 
   return betterAuth({
-    appName: PRODUCT_SLUG,
+    appName: PRODUCT_NAME,
     baseURL: config.APP_ORIGIN,
     basePath: "/api/auth",
     secret: config.BETTER_AUTH_SECRET,
@@ -216,12 +216,12 @@ function buildAuth(env: Env, config: Config) {
         },
       }),
       twoFactor({
-        issuer: PRODUCT_SLUG,
+        issuer: PRODUCT_NAME,
         allowPasswordless: true,
         // Better Auth's own codes are switched off: ours are hashed (ADR 0007).
         backupCodeOptions: { customBackupCodesGenerate: () => [] },
       }),
-      passkey({ rpID: appUrl.hostname, rpName: PRODUCT_SLUG, origin: config.APP_ORIGIN }),
+      passkey({ rpID: appUrl.hostname, rpName: PRODUCT_NAME, origin: config.APP_ORIGIN }),
       captcha({
         provider: "cloudflare-turnstile",
         secretKey: config.TURNSTILE_SECRET_KEY,

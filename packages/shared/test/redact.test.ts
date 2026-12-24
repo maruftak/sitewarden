@@ -1,17 +1,23 @@
 import { expect, test } from "vitest";
-import { REDACTED, redactQuery, truncateUtf8 } from "../src/redact.ts";
+import { redactQuery, truncateUtf8 } from "../src/redact.ts";
+import vectors from "./vectors/redact.json" with { type: "json" };
 
-test.each([
-  ["?password=hunter2&q=shoes", `password=${REDACTED}&q=shoes`],
-  ["access_token=abc&page=2", `access_token=${REDACTED}&page=2`],
-  ["Email=a%40b.com", `Email=${REDACTED}`],
-  ["card%5Fnumber=4111", `card%5Fnumber=${REDACTED}`],
-  ["flag&x=1", "flag&x=1"],
-  ["", ""],
-  ["?", ""],
-  ["%E0%A4%A=1", "%E0%A4%A=1"],
-])("redacts sensitive values: %s", (input, expected) => {
+test.each(vectors.cases as [string, string][])("redacts %s", (input, expected) => {
   expect(redactQuery(input)).toBe(expected);
+});
+
+test("redacting twice changes nothing (connector, then ingest)", () => {
+  for (const [input] of vectors.cases as [string, string][]) {
+    const once = redactQuery(input);
+    expect(redactQuery(once)).toBe(once);
+  }
+});
+
+test("a hostile query costs no more than a long one", () => {
+  const hostile = ["a@", "4 ", "eyJaaaaa.", "a.", "&", "%40a."].map((x) => x.repeat(200_000));
+  const start = performance.now();
+  for (const q of hostile) redactQuery(q);
+  expect(performance.now() - start).toBeLessThan(500);
 });
 
 test("keeps attack payloads in ordinary parameters", () => {

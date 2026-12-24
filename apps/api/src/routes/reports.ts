@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { and, gte, lt, sql } from "drizzle-orm";
 import { z } from "zod";
-import { schema } from "@soc/db";
+import { MAX_GROUPS, schema } from "@soc/db";
 import { toCsv } from "@soc/shared";
 import type { AppEnv } from "../context.ts";
 import { validate } from "../lib/validate.ts";
@@ -56,7 +56,7 @@ export const reportRoutes = new Hono<AppEnv>().get(
           botRequests: r.botRequests,
           attackEvents: r.attackEvents,
         },
-        { where: and(gte(r.hour, from), lt(r.hour, to)), limit: 1000 },
+        { where: and(gte(r.hour, from), lt(r.hour, to)), limit: MAX_GROUPS },
       ),
       scope.groupCount(
         i,
@@ -65,6 +65,13 @@ export const reportRoutes = new Hono<AppEnv>().get(
       ),
       scope.select(schema.sites, { limit: 1000 }),
     ]);
+    // Never a report with days quietly missing.
+    if (days.length >= MAX_GROUPS) {
+      return c.json(
+        { error: "That's too much for one report. Choose a shorter range.", code: "too_large" },
+        400,
+      );
+    }
     const domain = new Map(sites.map((s) => [s.id, s.domainDisplay]));
     const rows = days
       .map((d) => ({
@@ -85,7 +92,7 @@ export const reportRoutes = new Hono<AppEnv>().get(
       c.header("cache-control", "no-store");
       return c.body(
         toCsv(
-          ["date", "site", "page_views", "visitors", "bot_requests", "attack_attempts"],
+          ["date", "site", "page_views", "visits", "bot_requests", "attack_attempts"],
           rows.map((x) => [
             x.day,
             x.domain,

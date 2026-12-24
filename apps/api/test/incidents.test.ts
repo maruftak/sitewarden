@@ -262,8 +262,8 @@ describe("attacker profile", () => {
     await seedIncident(o, b, { ip: "203.0.113.99" });
     const stranger = await owner("Stranger");
     await seedIncident(stranger, await addSite(stranger), { ip: "203.0.113.99" });
-    await createDb(env).ipReputation.record("203.0.113.99", ["brute_force"]);
-    await createDb(env).ipReputation.record("203.0.113.99", ["brute_force"]);
+    await createDb(env).ipReputation.record("203.0.113.99", ["brute_force"], true);
+    await createDb(env).ipReputation.record("203.0.113.99", ["brute_force"], true);
 
     const res = await call(`/api/orgs/${o.orgId}/attackers/203.0.113.99`, { jar: o.jar });
     const body = (await res.json()) as {
@@ -400,6 +400,11 @@ describe("allow and block lists", () => {
     );
     expect((await add({ kind: "allow", match: "ip", value: "198.51.100.200" })).status).toBe(201);
     expect((await add({ kind: "block", match: "ip", value: "198.51.100.201" })).status).toBe(201);
+    // The same entry a second time is refused as a duplicate; the other kind is fine.
+    const dup = await add({ kind: "block", match: "ip", value: "198.51.100.201" });
+    expect(dup.status).toBe(409);
+    expect(((await dup.json()) as { code: string }).code).toBe("duplicate");
+    expect((await add({ kind: "allow", match: "ip", value: "198.51.100.201" })).status).toBe(201);
   });
 
   test("validated values, expiry, removal, audit", async () => {
@@ -456,7 +461,7 @@ describe("rule tuning", () => {
           rules: { id: string; enabled: boolean; params: Record<string, number> }[];
         }
       ).rules;
-    expect(await list()).toHaveLength(30);
+    expect(await list()).toHaveLength(31);
     expect((await list()).find((r) => r.id === "AUTH-001")).toMatchObject({
       enabled: true,
       params: { count: 10 },

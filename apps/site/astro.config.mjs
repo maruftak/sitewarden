@@ -4,7 +4,7 @@ import sitemap from "@astrojs/sitemap";
 import { defineConfig } from "astro/config";
 
 export default defineConfig({
-  site: process.env.SITE_URL ?? "https://soc-platform.pages.dev",
+  site: process.env.SITE_URL ?? "https://sitewarden.example",
   trailingSlash: "never",
   build: { format: "file", inlineStylesheets: "never" },
   // External files only: the CSP allows 'self' scripts and styles, no inline.

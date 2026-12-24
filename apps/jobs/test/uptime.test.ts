@@ -47,10 +47,12 @@ describe("probe", () => {
 
     expect(await probe("nowhere.example.com")).toMatchObject({
       status: "down",
-      reason: "Domain does not resolve",
+      reason: "This domain has no address yet. Check the spelling, or its DNS settings",
     });
     world.dns["inside.example.com"] = { A: ["10.0.0.5"] };
-    expect((await probe("inside.example.com")).reason).toBe("Domain resolves to a private address");
+    expect((await probe("inside.example.com")).reason).toBe(
+      "This domain points to a private address, which we never visit",
+    );
 
     publicHost("slow.example.com");
     world.http["https://slow.example.com/"] = () => {
@@ -183,4 +185,21 @@ describe("analytics points", () => {
     expect(writes).toHaveLength(2);
     expect(writes[0]).toMatchObject({ indexes: [s.siteId], blobs: ["up"] });
   });
+});
+
+test("a site deleted since the list was made doesn't stop the others from being checked", async () => {
+  const [gone, down] = [await makeSite(), await makeSite()];
+  await emailChannel(down.orgId, "ops@shop.example");
+  await env.DB.prepare(
+    "INSERT INTO uptime_state (org_id, site_id, status, since) VALUES (?, ?, 'up', 1)",
+  )
+    .bind(down.orgId, down.siteId)
+    .run();
+  // With five buckets, positions 0 and 5 are checked in the same minute.
+  await useSites(gone, ...(await Promise.all([1, 2, 3, 4].map(() => makeSite()))), down);
+  await env.DB.prepare("DELETE FROM sites WHERE id = ?").bind(gone.siteId).run();
+  const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  expect(await checkUptime(env, at(Date.now()))).toEqual({ checked: 2, changed: 1 });
+  expect(world.mail.map((m) => m.subject)).toEqual([`[Down] ${down.domain} isn't responding`]);
+  expect(errors).not.toHaveBeenCalled();
 });

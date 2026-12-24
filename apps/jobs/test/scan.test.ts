@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createDb, schema } from "@soc/db";
 import { EXPOSED_FILES } from "@soc/scanner";
+import { isOwnScan } from "@soc/shared";
 import { runScan, SCAN_REQUESTED_KEY, scanRequested, scanWeekly } from "../src/jobs/scan.ts";
 import { installWorld, makeSite, publicHost, rows, world } from "./world.ts";
 
@@ -48,6 +49,50 @@ describe("running a scan", () => {
     // Expert mode gets the raw headers, as text.
     expect(stored.at(-1)).toMatchObject({ id: "headers" });
     expect(stored.at(-1)?.detail).toContain("x-content-type-options: nosniff");
+    expect(stored.at(-1)?.detail).toContain("set-cookie: sid=…; Path=/");
+  });
+
+  test("every probe carries a mark the site's own connector report is checked against", async () => {
+    const s = await makeSite();
+    publicHost(s.domain);
+    const now = Date.now();
+    await runScan(env, { ...s, domainAscii: s.domain, timezone: "UTC" }, now);
+    const probes = world.calls
+      .map((c) => new URL(c))
+      .filter((u) => u.hostname === s.domain && u.pathname !== "/");
+    expect(probes).toHaveLength(EXPOSED_FILES.length + 1);
+    for (const u of probes)
+      expect(await isOwnScan(env.ENCRYPTION_KEY, s.siteId, u.search, now)).toBe(true);
+  });
+
+  test("a site that answers everything is noted for the monitor, and forgotten once fixed", async () => {
+    const s = await makeSite();
+    publicHost(s.domain);
+    const ref = { ...s, domainAscii: s.domain, timezone: "UTC" };
+    const settings = async () =>
+      JSON.parse(
+        (await rows<{ settings: string }>("SELECT settings FROM sites WHERE id = ?", s.siteId))[0]
+          ?.settings ?? "{}",
+      ) as Record<string, unknown>;
+    await env.DB.prepare(`UPDATE sites SET settings = '{"samplingDay":"2026-10-05"}' WHERE id = ?`)
+      .bind(s.siteId)
+      .run();
+    // A single-page app: the home page, whatever you ask for.
+    const calls = vi.mocked(globalThis.fetch).getMockImplementation() as typeof fetch;
+    let status = 200;
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = new URL(new Request(input, init).url);
+      return url.hostname === s.domain
+        ? new Response("<html>app</html>", { status: url.pathname === "/" ? 200 : status })
+        : calls(input, init);
+    });
+    const out = await runScan(env, ref, Date.now());
+    expect(ids(out.findings)).toContain("soft-404");
+    expect(ids(out.findings).filter((id) => id.startsWith("exposed"))).toEqual([]);
+    expect(await settings()).toEqual({ samplingDay: "2026-10-05", answersEverything: true });
+    status = 404;
+    expect(ids((await runScan(env, ref, Date.now())).findings)).not.toContain("soft-404");
+    expect(await settings()).toEqual({ samplingDay: "2026-10-05", answersEverything: false });
   });
 
   test("an unreachable site is a finding, and the rest still runs", async () => {

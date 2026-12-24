@@ -1,6 +1,6 @@
 # Detection validation
 
-M5 acceptance (SPEC §15): at least 25 of the 30 rules triggered on staging copies of the owner's sites, recorded here. The staging run needs the Cloudflare account and the two sites connected (Gate A, SPEC §14 step 4), so it is an owner item. Until then, this records the local evidence: every rule below fires on its positive fixtures and stays silent on its negatives in `packages/detections` (255+ tests), and the signed-batch path (ingest → site monitor → incident) is exercised end to end in `apps/ingest` and E2E.
+M5 acceptance (SPEC §15): at least 25 rules triggered on staging copies of the owner's sites, recorded here. The staging run needs the Cloudflare account and the two sites connected (Gate A, SPEC §14 step 4), so it is an owner item. Until then, this records the local evidence: every rule below fires on its positive fixtures and stays silent on its negatives in `packages/detections` (255+ tests), and the signed-batch path (ingest → site monitor → incident) is exercised end to end in `apps/ingest` and E2E.
 
 ## How to run the staging validation
 

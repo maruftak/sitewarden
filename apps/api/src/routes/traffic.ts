@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import {
+  latest,
   TRAFFIC_DIMENSIONS,
   TRAFFIC_RANGE_IDS,
   TRAFFIC_RANGES,
@@ -59,12 +60,12 @@ export const trafficRoutes = new Hono<AppEnv>()
       const { range } = c.req.valid("query");
       const { from, to, bucketMs } = window(range);
       const id = c.var.site.id;
-      const [summary, series, lastEventAt] = await Promise.all([
+      const [summary, series, seen] = await Promise.all([
         store.summary(id, from, to),
         store.series(id, from, to, bucketMs),
-        store.lastEventAt(id),
+        store.lastSeen(id),
       ]);
-      return { range, from, to, bucketMs, summary, series, lastEventAt };
+      return { range, from, to, bucketMs, summary, series, lastEventAt: latest(seen) };
     }),
   )
   .get("/breakdown", validate("query", breakdownQuery), (c) =>
@@ -80,5 +81,8 @@ export const trafficRoutes = new Hono<AppEnv>()
     })),
   )
   .get("/status", (c) =>
-    withStore(c, async (store) => ({ lastEventAt: await store.lastEventAt(c.var.site.id) })),
+    withStore(c, async (store) => {
+      const sources = await store.lastSeen(c.var.site.id);
+      return { lastEventAt: latest(sources), sources };
+    }),
   );

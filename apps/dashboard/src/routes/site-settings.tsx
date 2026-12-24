@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, type Site } from "../lib/api.ts";
+import { codeFor, useNewSecret } from "../lib/connect.ts";
 import { formatTime } from "../lib/format.ts";
 import { useMode } from "../lib/prefs.ts";
 import { useSession } from "../lib/session.ts";
@@ -15,19 +16,24 @@ import { Term } from "../ui/Term.tsx";
 
 const METHOD_LABEL = { dns: "DNS record", meta: "meta tag", file: "file" } as const;
 
-function RotateSecret({ orgId, siteId }: { orgId: string; siteId: string }) {
+function RotateSecret({ orgId, site, expert }: { orgId: string; site: Site; expert: boolean }) {
   const [confirming, setConfirming] = useState(false);
-  const rotate = useMutation({
-    mutationFn: () =>
-      api<{ secretKey: string }>(`/orgs/${orgId}/sites/${siteId}/rotate-secret`, { body: {} }),
-    onSuccess: () => setConfirming(false),
-  });
+  const rotate = useNewSecret(orgId, site.id);
   if (rotate.data) {
+    const { secretKey } = rotate.data;
     return (
       <div className="flex flex-col gap-3">
-        <CopyField label="New secret key (shown once)" value={rotate.data.secretKey} secret />
+        <CopyField
+          label="New connection code (shown once)"
+          value={codeFor(site, secretKey)}
+          secret
+          masked
+        />
+        {expert ? (
+          <CopyField label="The secret key inside it" value={secretKey} secret masked />
+        ) : null}
         <Banner tone="attention" title="Update your connections">
-          The old key has stopped working. Paste this one wherever the old one was used.
+          The old code has stopped working. Paste this one wherever the old one was used.
         </Banner>
       </div>
     );
@@ -35,17 +41,20 @@ function RotateSecret({ orgId, siteId }: { orgId: string; siteId: string }) {
   if (!confirming) {
     return (
       <Button variant="secondary" className="self-start" onClick={() => setConfirming(true)}>
-        Replace secret key
+        Get a new connection code
       </Button>
     );
   }
   return (
     <div className="flex flex-col gap-3 rounded-xl bg-attention-wash p-4">
       <p className="text-sm">
-        The current key stops working immediately. Do this if the key may have leaked.
+        The current code stops working immediately. Do this if it may have leaked.
       </p>
       <div className="flex gap-2">
-        <Button busy={rotate.isPending} onClick={() => rotate.mutate()}>
+        <Button
+          busy={rotate.isPending}
+          onClick={() => rotate.mutate(undefined, { onSuccess: () => setConfirming(false) })}
+        >
           Replace it now
         </Button>
         <Button variant="quiet" onClick={() => setConfirming(false)}>
@@ -125,8 +134,12 @@ export function SiteSettingsPage() {
         </Banner>
       ) : (
         <Banner tone="attention" title="Ownership not confirmed yet">
-          <Link to="/o/$orgId/sites/$siteId" params={{ orgId, siteId }} className="underline">
-            Confirm it on the Overview
+          <Link
+            to="/o/$orgId/sites/$siteId/connect"
+            params={{ orgId, siteId }}
+            className="underline"
+          >
+            Connect this website to confirm it
           </Link>
           .
         </Banner>
@@ -136,13 +149,13 @@ export function SiteSettingsPage() {
         <h2 className="text-lg font-semibold">Keys</h2>
         <CopyField label="Public key" value={s.publicKey} />
         <p className="-mt-2 text-sm text-ink-soft">
-          Safe to put in your website's pages. The{" "}
-          <Term explain="Used by server connections to sign data. Only a fingerprint is stored, so if you lose it, replace it.">
-            secret key
+          Safe to put in your website's pages. Your{" "}
+          <Term explain="Everything a plugin or connector needs, including the secret key it signs its reports with. We store only a fingerprint of the key, so we can't show it again.">
+            connection code
           </Term>{" "}
-          was shown once when you added the site.
+          was shown once, when you connected this website.
         </p>
-        {canManage ? <RotateSecret orgId={orgId} siteId={s.id} /> : null}
+        {canManage ? <RotateSecret orgId={orgId} site={s} expert={mode === "expert"} /> : null}
       </Panel>
 
       {mode === "expert" ? (

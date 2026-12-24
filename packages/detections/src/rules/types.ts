@@ -4,10 +4,13 @@ export type RuleKind = "signature" | "threshold" | "sequence" | "anomaly" | "mod
 export type Severity = "low" | "medium" | "high" | "critical";
 export type Stage = "recon" | "attempt" | "access";
 
+/** Which server-side connector saw it. Snippet data never reaches detection. */
+export type EventSource = "edge" | "sdk" | "wordpress" | "logs";
+
 /** One server-side event as the detection engine sees it (no snippet data: SPEC §6). */
 export interface DetectionEvent {
   ts: number;
-  source: "edge" | "sdk";
+  source: EventSource;
   type: string;
   ip: string;
   country?: string;
@@ -27,6 +30,12 @@ export interface DetectionEvent {
   tor: boolean;
   /** Requests folded into this event (edge pre-aggregation). */
   count: number;
+  /** Time the folded requests were spread over, from ts onwards. */
+  spanMs?: number;
+  /** The response's media type, when the connector knows it. */
+  contentType?: string;
+  /** The connector was told this is one of the site's login pages. */
+  loginPage?: boolean;
 }
 
 export interface RuleMeta {
@@ -55,7 +64,20 @@ export interface Match {
   possibleSuccess: boolean;
   /** Numbers for the explanation templates. */
   facts: Record<string, string | number>;
+  /** Threshold rules: how many attempts it took, this one included. */
+  attempts?: number;
+  /**
+   * Set when a 200 answer is the only evidence that it worked: the severity
+   * to use instead on sites that answer 200 to every address.
+   */
+  statusOnly?: Severity;
 }
+
+/**
+ * An attack that goes on after its rule has fired. No new alert, but the
+ * incident keeps count: "14 attempts", not "1".
+ */
+export type Ongoing = Pick<Match, "ruleId" | "attackerKey" | "facts">;
 
 export interface RuleSetting {
   enabled: boolean;

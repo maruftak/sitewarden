@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import type { Database, OrgScope, Site } from "@soc/db";
-import type { Role } from "@soc/shared";
+import { limitAddress, type Role } from "@soc/shared";
 import type { Auth, AuthSession } from "./auth.ts";
 import type { Config, Env } from "./env.ts";
 
@@ -33,3 +33,9 @@ export interface ApiError {
 export function clientIp(c: AppContext): string {
   return c.req.header("cf-connecting-ip") ?? "unknown";
 }
+
+/**
+ * Who a per-address limit counts. One IPv6 customer holds at least a /64
+ * (18 quintillion addresses), so those count together.
+ */
+export const clientNetwork = (c: AppContext): string => limitAddress(clientIp(c));

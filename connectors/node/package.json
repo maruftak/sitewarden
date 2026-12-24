@@ -1,0 +1,41 @@
+{
+  "name": "sitewarden",
+  "version": "1.0.0",
+  "description": "Reports attacks, visits and logins on your Node.js website to SiteWarden. Express, Fastify and Next.js.",
+  "keywords": [
+    "security",
+    "monitoring",
+    "express",
+    "fastify",
+    "nextjs",
+    "middleware"
+  ],
+  "homepage": "https://github.com/maruftak/sitewarden",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maruftak/sitewarden.git",
+    "directory": "connectors/node"
+  },
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "./index.cjs",
+  "module": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./index.d.ts",
+        "default": "./index.js"
+      },
+      "require": {
+        "types": "./index.d.cts",
+        "default": "./index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  }
+}

@@ -26,6 +26,7 @@ test("snippet from the Connect page brings the first visit into the dashboard", 
   await page.getByRole("link", { name: "Connect your website" }).click();
   await page.getByText("Something else, or not sure").click();
   const tag = (await page.getByText(/<script async src=/).textContent()) ?? "";
+  expect(tag).toMatch(/^<meta name="sitewarden-verify" content="[0-9a-f]+">\n<script /);
   expect(tag).toMatch(
     /integrity="sha384-[A-Za-z0-9+/=]+" crossorigin="anonymous" data-site="pk_live_/,
   );

@@ -1,5 +1,6 @@
 import { matchesAny, type ListEntry, type ListSubject } from "@soc/detections";
-import { ingestBase, signedHeaders, type SendConfig } from "./send.ts";
+import type { SiteConnection } from "@soc/shared";
+import { signedHeaders } from "./send.ts";
 
 /** How often each isolate asks for the site's lists. */
 export const REFRESH_MS = 60_000;
@@ -12,21 +13,24 @@ export interface Lists {
 }
 
 let lists: Lists | null = null;
+/** Whether this isolate has looked for lists another one left behind. */
+let looked = false;
 let fetchedAt = 0;
 let refreshing: Promise<void> | null = null;
 
 /** Test hook: forget this isolate's lists. */
 export function resetLists(): void {
   lists = null;
+  looked = false;
   fetchedAt = 0;
   refreshing = null;
 }
 
 /** The site's allow and block lists, signed like event uploads. Null when unavailable. */
-export async function fetchLists(cfg: SendConfig): Promise<Lists | null> {
+export async function fetchLists(site: SiteConnection): Promise<Lists | null> {
   try {
-    const res = await fetch(`${ingestBase(cfg)}/v1/blocklist`, {
-      headers: await signedHeaders(cfg, ""),
+    const res = await fetch(`${site.endpoint}/v1/blocklist`, {
+      headers: await signedHeaders(site, ""),
       signal: AbortSignal.timeout(5_000),
     });
     if (!res.ok) return null;
@@ -50,23 +54,54 @@ export async function fetchLists(cfg: SendConfig): Promise<Lists | null> {
   }
 }
 
+/** Kept in this Cloudflare location for a day, for isolates that start later. */
+const SHARED_S = 86_400;
+const sharedUrl = (site: SiteConnection) => `https://sitewarden.internal/lists/${site.siteKey}`;
+
+async function sharedLists(site: SiteConnection): Promise<Lists | null> {
+  try {
+    const hit = await caches.default.match(sharedUrl(site));
+    return hit ? ((await hit.json()) as Lists) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function shareLists(site: SiteConnection, fresh: Lists): Promise<void> {
+  try {
+    await caches.default.put(
+      sharedUrl(site),
+      Response.json(fresh, { headers: { "cache-control": `max-age=${SHARED_S}` } }),
+    );
+  } catch {
+    // Only a shortcut: the next isolate fetches its own.
+  }
+}
+
 /**
  * Block mode (SPEC §11): should this request get a 403? Decides with the
  * lists this isolate already has and refreshes them in the background, so no
- * visitor ever waits on the network. With no lists yet, everyone passes
+ * visitor ever waits on our network. A new isolate starts from the lists
+ * another one left in Cloudflare's local cache; with none, everyone passes
  * (fail open). Allow entries win over blocks.
  */
-export function shouldBlock(
-  cfg: SendConfig,
+export async function shouldBlock(
+  site: SiteConnection,
   ctx: ExecutionContext,
   subject: ListSubject,
   now = Date.now(),
-): boolean {
+): Promise<boolean> {
+  if (!lists && !looked) {
+    looked = true;
+    lists = await sharedLists(site);
+  }
   if (now - fetchedAt >= REFRESH_MS && !refreshing) {
     fetchedAt = now;
-    refreshing = fetchLists(cfg)
-      .then((fresh) => {
-        if (fresh) lists = fresh;
+    refreshing = fetchLists(site)
+      .then(async (fresh) => {
+        if (!fresh) return;
+        lists = fresh;
+        await shareLists(site, fresh);
       })
       .finally(() => {
         refreshing = null;

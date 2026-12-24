@@ -71,14 +71,15 @@ test("a critical incident reaches email and Telegram once, within a minute", asy
     // One batch: the timed flush must not split the attack from the login.
     flushIntervalMs: 600_000,
   });
+  const CLOUDFLARE = { remoteAddress: "104.16.0.1" };
   const attacker = { "cf-connecting-ip": "203.0.113.77", "user-agent": "sqlmap/1.8" };
   for (let i = 0; i < 3; i++) {
     monitor.request(
-      { method: "GET", url: `/products?id=${i}' OR '1'='1`, headers: attacker },
+      { method: "GET", url: `/products?id=${i}' OR '1'='1`, headers: attacker, socket: CLOUDFLARE },
       { status: 200, durationMs: 5 },
     );
   }
-  const login = { method: "POST", url: "/login", headers: attacker };
+  const login = { method: "POST", url: "/login", headers: attacker, socket: CLOUDFLARE };
   for (let i = 0; i < 5; i++) {
     monitor.auth({
       type: "login.failure",

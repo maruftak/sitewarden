@@ -57,6 +57,8 @@ export const SEO_TOOLS = [
 ] as const;
 
 export const MONITORING = [
+  // Our own uptime checks and scans.
+  "sitewarden",
   "uptimerobot",
   "pingdom",
   "statuscake",

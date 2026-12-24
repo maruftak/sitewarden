@@ -9,6 +9,7 @@ import { runRetention } from "./jobs/retention.ts";
 import { reverifySites } from "./jobs/reverify.ts";
 import { rollupHour } from "./jobs/rollups.ts";
 import { scanRequested, scanWeekly } from "./jobs/scan.ts";
+import { checkSilence, SILENCE_MINUTE } from "./jobs/silence.ts";
 import { checkUptime, refreshSiteList } from "./jobs/uptime.ts";
 
 export type { Env } from "./env.ts";
@@ -49,6 +50,9 @@ export const JOBS: Readonly<Record<string, JobHandler>> = {
       uptime: () => checkUptime(env, now),
       certificate: () => checkCertificate(env, now),
       requestedScan: () => scanRequested(env, now),
+      ...(new Date(now).getUTCMinutes() === SILENCE_MINUTE
+        ? { silence: () => checkSilence(env, now) }
+        : {}),
     }),
   "23 * * * *": (env, { scheduledTime: now }) =>
     run({

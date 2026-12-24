@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createDb } from "@soc/db";
-import { newId, VERIFY_NAME } from "@soc/shared";
+import { newId, VERIFY_NAME, VERIFY_PATH } from "@soc/shared";
 import { JOBS } from "../src/index.ts";
 import {
   MAX_VERIFY_FAILURES,
@@ -12,12 +12,27 @@ import {
 
 const WEEK = 7 * 86_400_000;
 let txt: Record<string, string[]> = {};
+/** Domains that answer the ownership file with this token. */
+let files: Record<string, string> = {};
+let mail: { to: string; subject: string; text: string }[] = [];
 
 beforeEach(() => {
   txt = {};
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+  files = {};
+  mail = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
+    if (url.hostname === "mail.test") {
+      mail.push(JSON.parse(String(init?.body)) as (typeof mail)[number]);
+      return new Response(null, { status: 202 });
+    }
+    if (files[url.hostname])
+      return url.pathname === VERIFY_PATH
+        ? new Response(files[url.hostname])
+        : new Response("<html></html>");
     const name = url.searchParams.get("name") ?? "";
+    if (files[name] && url.searchParams.get("type") === "A")
+      return Response.json({ Status: 0, Answer: [{ name, type: 1, data: "93.184.215.14" }] });
     const records = txt[name];
     if (!records) return Response.json({ Status: 3 });
     return Response.json({
@@ -88,6 +103,20 @@ test("a still-valid site stays verified and its check time moves on", async () =
   });
 });
 
+test("someone who proves it another way now stays verified, by that way", async () => {
+  await clearDue();
+  const now = Date.now();
+  const s = await seedSite({ checkedAt: now - WEEK - 1 });
+  files[s.domain] = s.token;
+  expect(await reverifySites(env, now)).toMatchObject({ checked: 1, passed: 1, lost: 0 });
+  expect(await siteRow(s.id)).toMatchObject({ verified_at: 1, verify_failures: 0 });
+  const row = await env.DB.prepare("SELECT verify_method FROM sites WHERE id = ?")
+    .bind(s.id)
+    .first();
+  expect(row).toEqual({ verify_method: "file" });
+  expect(mail).toHaveLength(0);
+});
+
 test("one failure is tolerated; the second withdraws verification and is audited", async () => {
   await clearDue();
   const now = Date.now();
@@ -107,6 +136,31 @@ test("one failure is tolerated; the second withdraws verification and is audited
     .bind(s.id)
     .first();
   expect(audit).toEqual({ action: "site.verify.lost", org_id: s.orgId });
+});
+
+test("owners hear a week before monitoring stops, and again when it does", async () => {
+  await clearDue();
+  const now = Date.now();
+  const s = await seedSite({ checkedAt: null });
+  const owner = await env.DB.prepare("SELECT user_id AS id FROM memberships WHERE org_id = ?")
+    .bind(s.orgId)
+    .first<{ id: string }>();
+  await env.DB.prepare(
+    "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, '', ?, 1, ?, ?)",
+  )
+    .bind(owner?.id, `${s.id}@shop.example`, now, now)
+    .run();
+  await reverifySites(env, now);
+  await env.DB.prepare("UPDATE sites SET verify_checked_at = ? WHERE id = ?")
+    .bind(now - WEEK - 1, s.id)
+    .run();
+  await reverifySites(env, now + 1);
+  expect(mail.map((m) => [m.to, m.subject])).toEqual([
+    [`${s.id}@shop.example`, `[Monitoring] Monitoring of ${s.domain} will stop in a week`],
+    [`${s.id}@shop.example`, `[Monitoring] Monitoring has stopped for ${s.domain}`],
+  ]);
+  expect(mail[0]?.text).toContain("The TXT record was not found");
+  expect(mail[1]?.text).toContain(`/o/${s.orgId}/sites/${s.id}`);
 });
 
 test("sites checked within the week and unverified sites are skipped", async () => {

@@ -1,6 +1,6 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "soc-jobs",
+  "name": "sitewarden-jobs",
   "main": "src/index.ts",
   "compatibility_date": "2026-08-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -15,14 +15,14 @@
     "ENVIRONMENT": "development",
     "APP_ORIGIN": "http://localhost:5173",
     "EMAIL_TRANSPORT": "sink",
-    "EMAIL_FROM": "SOC Platform <no-reply@localhost>",
+    "EMAIL_FROM": "SiteWarden <no-reply@localhost>",
     "MAIL_SINK_URL": "http://127.0.0.1:8025/mail",
     "TRAFFIC_DATASET": "soc_traffic",
   },
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "soc-db",
+      "database_name": "sitewarden-db",
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "../../packages/db/migrations",
     },
@@ -35,11 +35,11 @@
   // are set with `wrangler secret put <NAME> --env <env>`, never here.
   "env": {
     "staging": {
-      "name": "soc-jobs-staging",
+      "name": "sitewarden-jobs-staging",
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "soc-db-staging",
+          "database_name": "sitewarden-db-staging",
           "database_id": "REPLACE_WITH_STAGING_D1_ID",
           "migrations_dir": "../../packages/db/migrations",
         },
@@ -50,16 +50,16 @@
         "ENVIRONMENT": "staging",
         "APP_ORIGIN": "https://app.staging.example.com",
         "EMAIL_TRANSPORT": "resend",
-        "EMAIL_FROM": "SOC Platform <reports@staging.example.com>",
+        "EMAIL_FROM": "SiteWarden <reports@staging.example.com>",
         "TRAFFIC_DATASET": "soc_traffic_staging",
       },
     },
     "production": {
-      "name": "soc-jobs-production",
+      "name": "sitewarden-jobs-production",
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "soc-db-production",
+          "database_name": "sitewarden-db-production",
           "database_id": "REPLACE_WITH_PRODUCTION_D1_ID",
           "migrations_dir": "../../packages/db/migrations",
         },
@@ -70,7 +70,7 @@
         "ENVIRONMENT": "production",
         "APP_ORIGIN": "https://app.example.com",
         "EMAIL_TRANSPORT": "resend",
-        "EMAIL_FROM": "SOC Platform <reports@example.com>",
+        "EMAIL_FROM": "SiteWarden <reports@example.com>",
         "TRAFFIC_DATASET": "soc_traffic_production",
       },
     },

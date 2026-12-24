@@ -161,6 +161,11 @@ describe("site health and digests", () => {
     expect(subject({ ...down, kind: "up", title: "shop.example is back" })).toBe(
       "[Back up] shop.example is back",
     );
+    expect(subject({ ...down, kind: "monitoring", title: "Quiet" })).toBe("[Monitoring] Quiet");
+    expect(JSON.parse(webhookBody({ ...down, kind: "monitoring" }, 0))).toMatchObject({
+      type: "site.monitoring",
+      health: { title: down.title },
+    });
     expect(subject({ ...down, kind: "certificate", title: "expires in 9 days" })).toBe(
       "[Certificate] expires in 9 days",
     );
@@ -291,7 +296,7 @@ describe("delivery", () => {
     );
     const req = calls.find((c) => c.url.startsWith("https://hooks.example.com"));
     const body = (await req?.text()) ?? "";
-    expect(req?.headers.get("x-soc-signature")).toBe(
+    expect(req?.headers.get("x-sitewarden-signature")).toBe(
       await webhookSignature("whsec", deps.now, body),
     );
   });

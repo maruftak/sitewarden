@@ -3,7 +3,7 @@ import Base from "../layouts/Base.astro";
 const contact = import.meta.env.PUBLIC_SECURITY_EMAIL ?? "security@example.com";
 ---
 
-<Base title="Responsible disclosure" description="How to report a security problem in SOC Platform, what we promise in return, and what's in scope." crumbs={[{ name: "Security", href: "/security" }, { name: "Responsible disclosure", href: "/disclosure" }]}>
+<Base title="Responsible disclosure" description="How to report a security problem in SiteWarden, what we promise in return, and what's in scope." crumbs={[{ name: "Security", href: "/security" }, { name: "Responsible disclosure", href: "/disclosure" }]}>
   <article class="prose">
     <h1>Responsible disclosure</h1>
     <p class="lede">If you think you've found a security problem, thank you. Please email <a href={`mailto:${contact}`}>{contact}</a>.</p>

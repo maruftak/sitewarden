@@ -29,8 +29,8 @@ export function SiteLoginsPage() {
       </div>
       {all === 0 && r.totals.mfaFailure === 0 ? (
         <EmptyState title="No logins reported yet">
-          Connect the Node.js SDK and call monitor.auth() after your own login check (or install the
-          WordPress plugin, coming soon) to see who signs in and what fails.
+          Install the WordPress plugin, or connect the Node package and call monitor.auth() after
+          your own login check, to see who signs in and what fails.
         </EmptyState>
       ) : (
         <>

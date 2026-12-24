@@ -9,15 +9,20 @@
 import { and, desc, eq, gte, lt, max, ne, sql, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type {
-  LiveRow,
-  SeriesPoint,
-  TopRow,
-  TrafficAudience,
-  TrafficDimension,
-  TrafficFields,
-  TrafficStore,
-  TrafficSummary,
+import {
+  PAGE_KIND,
+  topVisits,
+  VIEW_KIND,
+  visitCounts,
+  visitTotals,
+  type LiveRow,
+  type SeriesPoint,
+  type TopRow,
+  type TrafficAudience,
+  type TrafficDimension,
+  type TrafficFields,
+  type TrafficStore,
+  type TrafficSummary,
 } from "@soc/shared";
 
 const blob = (name: string) => text(name).notNull().default("");
@@ -55,11 +60,24 @@ export interface DevTraffic extends TrafficStore {
   insert(siteId: string, ts: number, fields: TrafficFields): Promise<void>;
 }
 
+const DAY_MS = 86_400_000;
+
 export function createDevTraffic(db: DrizzleD1Database): DevTraffic {
   const t = devTraffic;
   const inRange = (siteId: string, from: number, to: number): SQL =>
     and(eq(t.siteId, siteId), gte(t.ts, from), lt(t.ts, to)) as SQL;
   const sumIf = (cond: SQL) => sql<number>`coalesce(sum(case when ${cond} then ${t.count} end), 0)`;
+  const isView = sql`${t.kind} = ${VIEW_KIND}`;
+  const isServed = sql`${t.kind} = ${PAGE_KIND} and ${t.bot} = 'human'`;
+  const isRequest = sql`${t.kind} in ('request', ${PAGE_KIND})`;
+  const bucketOf = (ms: number) => sql<number>`cast(${t.ts} / ${ms} as integer) * ${ms}`;
+  const visitRow = (r: { t: number; views: number; served: number }) => ({
+    t: num(r.t),
+    views: num(r.views),
+    served: num(r.served),
+  });
+  const distinct = (cond: SQL) =>
+    sql<number>`count(distinct case when ${cond} and ${t.visitor} != '' then ${t.visitor} end)`;
 
   return {
     async insert(siteId, ts, f) {
@@ -67,32 +85,45 @@ export function createDevTraffic(db: DrizzleD1Database): DevTraffic {
     },
 
     async summary(siteId, from, to): Promise<TrafficSummary> {
-      const [row] = await db
+      const day = bucketOf(DAY_MS);
+      const days = await db
         .select({
-          pageviews: sumIf(sql`${t.kind} = 'pageview'`),
-          visitors: sql<number>`count(distinct case when ${t.kind} = 'pageview' and ${t.visitor} != '' then ${t.visitor} end)`,
-          requests: sumIf(sql`${t.kind} = 'request'`),
+          t: day,
+          views: sumIf(isView),
+          served: sumIf(isServed),
+          viewers: distinct(isView),
+          guests: distinct(isServed),
+          requests: sumIf(isRequest),
           botRequests: sumIf(sql`${t.bot} != 'human'`),
           attacks: sumIf(sql`${t.rules} != ''`),
         })
         .from(t)
-        .where(inRange(siteId, from, to));
+        .where(inRange(siteId, from, to))
+        .groupBy(day);
+      const total = (key: "requests" | "botRequests" | "attacks") =>
+        days.reduce((n, d) => n + num(d[key]), 0);
       return {
-        pageviews: num(row?.pageviews),
-        visitors: num(row?.visitors),
-        requests: num(row?.requests),
-        botRequests: num(row?.botRequests),
-        attacks: num(row?.attacks),
+        ...visitTotals(
+          days.map(visitRow),
+          days.flatMap((d) => [
+            { t: num(d.t), kind: VIEW_KIND, visitors: num(d.viewers) },
+            { t: num(d.t), kind: PAGE_KIND, visitors: num(d.guests) },
+          ]),
+        ),
+        requests: total("requests"),
+        botRequests: total("botRequests"),
+        attacks: total("attacks"),
       };
     },
 
     async series(siteId, from, to, bucketMs): Promise<SeriesPoint[]> {
-      const bucket = sql<number>`cast(${t.ts} / ${bucketMs} as integer) * ${bucketMs}`;
+      const bucket = bucketOf(bucketMs);
       const rows = await db
         .select({
           t: bucket,
-          pageviews: sumIf(sql`${t.kind} = 'pageview'`),
-          requests: sumIf(sql`${t.kind} = 'request'`),
+          views: sumIf(isView),
+          served: sumIf(isServed),
+          requests: sumIf(isRequest),
           bots: sumIf(sql`${t.bot} != 'human'`),
           attacks: sumIf(sql`${t.rules} != ''`),
         })
@@ -100,9 +131,10 @@ export function createDevTraffic(db: DrizzleD1Database): DevTraffic {
         .where(inRange(siteId, from, to))
         .groupBy(bucket)
         .orderBy(bucket);
-      return rows.map((r) => ({
+      const pageviews = visitCounts(rows.map(visitRow));
+      return rows.map((r, i) => ({
         t: num(r.t),
-        pageviews: num(r.pageviews),
+        pageviews: pageviews[i] ?? 0,
         requests: num(r.requests),
         bots: num(r.bots),
         attacks: num(r.attacks),
@@ -120,9 +152,23 @@ export function createDevTraffic(db: DrizzleD1Database): DevTraffic {
       const col = t[dimension];
       const conds: SQL[] = [inRange(siteId, from, to)];
       if (dimension !== "path") conds.push(ne(col, ""));
-      if (audience === "humans") conds.push(eq(t.bot, "human"));
       if (audience === "bots") conds.push(ne(t.bot, "human"));
       const n = sql<number>`sum(${t.count})`;
+      if (audience === "humans") {
+        // Visits, counted once: the snippet's if it ran at all, else pages served.
+        const views = sumIf(isView);
+        const served = sumIf(isServed);
+        const rows = await db
+          .select({ key: col, views, served })
+          .from(t)
+          .where(and(...conds, eq(t.bot, "human"), sql`${t.kind} in (${VIEW_KIND}, ${PAGE_KIND})`))
+          .groupBy(col)
+          .orderBy(desc(views), desc(served), col)
+          .limit(limit);
+        return topVisits(
+          rows.map((r) => ({ key: r.key, views: num(r.views), served: num(r.served) })),
+        );
+      }
       const rows = await db
         .select({ key: col, n })
         .from(t)
@@ -156,12 +202,13 @@ export function createDevTraffic(db: DrizzleD1Database): DevTraffic {
       }));
     },
 
-    async lastEventAt(siteId) {
-      const [row] = await db
-        .select({ ts: max(t.ts) })
+    async lastSeen(siteId) {
+      const rows = await db
+        .select({ source: t.source, ts: max(t.ts) })
         .from(t)
-        .where(eq(t.siteId, siteId));
-      return row?.ts ?? null;
+        .where(eq(t.siteId, siteId))
+        .groupBy(t.source);
+      return rows.flatMap((r) => (r.ts === null ? [] : [{ source: r.source, ts: r.ts }]));
     },
   };
 }
