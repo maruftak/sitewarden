@@ -7,12 +7,20 @@
  */
 import { needsDetail, VERIFY_PATH, type ServerEvent, type ServerEventType } from "@soc/shared";
 import { IngestClient, type ClientOptions, type ClientStats } from "./client.ts";
+import { BlockGuard } from "./blocklist.ts";
 import { hashIdentifier, maskIdentifier } from "./identity.ts";
 import { clientIp, describeRequest, header, splitUrl, type RequestLike } from "./request.ts";
 
 export interface MonitorOptions extends ClientOptions {
   /** Your own login pages, if they aren't called /login, /signin or /wp-login.php. */
   loginPaths?: string[];
+  /**
+   * Turn away addresses on your site's block list with a 403, as the Cloudflare
+   * connector and WordPress plugin do. Off by default. The list comes from your
+   * dashboard (allow entries win) and is refreshed in the background; it fails
+   * open, so a list that can't be fetched never blocks a real visitor.
+   */
+  block?: boolean;
   /**
    * How to read the visitor's address, for setups the default can't know
    * (say, a CDN that sets its own header). Return only what you can trust.
@@ -139,6 +147,13 @@ export function createMonitor(options: MonitorOptions): Monitor {
     else console.warn(`${problem.message} Monitoring is off.`);
     return disabled();
   }
+  const guard = options.block ? new BlockGuard(() => client.lists(), options.onError) : undefined;
+  /** The address and user agent block mode decides on, read the way events are. */
+  const subjectOf = (req: RequestLike) => ({
+    ip: (options.clientIp ?? clientIp)(req),
+    ua: header(req, "user-agent"),
+  });
+
   const logins = new Set((options.loginPaths ?? []).map((p) => p.toLowerCase()));
   const safe = (fn: () => void) => {
     try {
@@ -280,6 +295,12 @@ export function createMonitor(options: MonitorOptions): Monitor {
         };
         res.once("finish", finish);
         res.once("close", finish);
+        if (guard && res.end && guard.blocked(subjectOf(req))) {
+          res.statusCode = 403;
+          res.setHeader?.("content-type", "text/plain; charset=utf-8");
+          res.end("Forbidden");
+          return;
+        }
         next();
       };
     },
@@ -290,10 +311,17 @@ export function createMonitor(options: MonitorOptions): Monitor {
           const token = proof(request);
           const release = token ? undefined : hold();
           if (release) releases.set(request, release);
-          if (!token) return undefined;
-          reply.header("content-type", "text/plain; charset=utf-8");
-          reply.header("cache-control", "no-store");
-          return reply.send(token);
+          if (token) {
+            reply.header("content-type", "text/plain; charset=utf-8");
+            reply.header("cache-control", "no-store");
+            return reply.send(token);
+          }
+          if (guard && guard.blocked(subjectOf(request))) {
+            reply.statusCode = 403;
+            reply.header("content-type", "text/plain; charset=utf-8");
+            return reply.send("Forbidden");
+          }
+          return undefined;
         });
         instance.addHook("onResponse", async (request, reply) => {
           const { raw } = request;
@@ -327,6 +355,16 @@ export function createMonitor(options: MonitorOptions): Monitor {
         return new Response(token, {
           headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
         });
+      if (guard && guard.blocked(subjectOf(req))) {
+        safe(() => {
+          emit("request", req, { status: 403 });
+          event?.waitUntil(flushAll());
+        });
+        return new Response("Forbidden", {
+          status: 403,
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        });
+      }
       // This runs before the page, so the status isn't known yet.
       safe(() => {
         emit("request", req, {});

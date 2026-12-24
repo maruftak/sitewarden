@@ -27,6 +27,14 @@ export interface MonitorOptions {
   endpoint?: string;
   /** Your own login pages, if they aren't called /login, /signin or /wp-login.php. */
   loginPaths?: string[];
+  /**
+   * Turn away addresses on your site's block list with a 403, like the
+   * Cloudflare connector and the WordPress plugin. Off by default. The list
+   * comes from your dashboard (allow entries win), is refreshed in the
+   * background, and fails open, so a list that can't be fetched never blocks a
+   * real visitor.
+   */
+  block?: boolean;
   /** Reads the visitor's address in setups the default can't know. Return only what you can trust. */
   clientIp?: (req: RequestLike) => string;
   /** Keeps a serverless function going until the report is sent. Found by itself on Vercel. */

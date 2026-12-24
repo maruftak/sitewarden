@@ -20,15 +20,9 @@ the code and in an end-to-end trial against a local copy of a real site.
 
 Roughly in priority order.
 
-### 1. Blocking is monitor-only on Node and log-agent sites
+### 1. Blocking on log-agent sites (Node now done)
 
-"Block this address" is enforced on **Cloudflare** (the edge connector returns 403) and **WordPress** (the plugin returns 403), but the **Node package** and the
-**server-log agent** only observe — they can't turn an attacker away. The
-incident UI already offers "Block it in your own firewall or server instead", so
-this is honest, but it means a plain Express or log-agent site gets detection
-without protection. Options: a small middleware block mode in the Node package
-(check the blocklist, return 403), and for the agent, generate fail2ban or
-nftables rules the owner can apply.
+_Node done (2026-12-24)._ "Block this address" is enforced on **Cloudflare** (the edge connector), **WordPress** (the plugin), and now the **Node package** — `createMonitor({ ..., block: true })` turns away blocked addresses with a 403, with the list refreshed in the background, allow entries winning, and fail-open throughout. The **server-log agent** still only observes, because it reads logs after the fact and can't answer a request inline. The fit there is to generate fail2ban or nftables rules from the block list that the owner applies to their own firewall — left for later, as it touches the host's own system.
 
 ### 2. The geo-based login rules are blind without Cloudflare — addressed
 
@@ -49,12 +43,11 @@ On a site that serves JSON rather than HTML (an API behind the Node package),
 broken. Either detect that a site is API-only and hide/relabel those tiles
 ("Requests" instead), or show a one-line hint explaining why.
 
-### 4. Alert channels people actually use
+### 4. Alert channels — already covered
 
-Webhooks, email and Telegram exist. The two channels small teams ask for first
-are **Slack** and **Discord**; a native option for each (not just a raw webhook)
-would remove a real adoption blocker. The webhook payload and signature are
-already there to build on.
+Email, Telegram, Slack, Discord and signed webhooks are all implemented and
+tested (proper per-service payloads, incoming-webhook URL validation, mention
+suppression). No gap here; listed only so it isn't mistaken for one.
 
 ### 5. The self-hosting story is unfinished
 

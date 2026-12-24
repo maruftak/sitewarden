@@ -63,6 +63,21 @@ Also `logout`, `password_reset` and `mfa.failure`, and for other changes:
 monitor.event("account.role_changed", { identifier: email, reason: "admin", req });
 ```
 
+## Blocking (optional)
+
+By default the connector only watches. To also turn away addresses on your
+site's block list (set from your SiteWarden dashboard) with a 403:
+
+```js
+const monitor = createMonitor({ code: process.env.SITEWARDEN_CODE, block: true });
+app.use(monitor.express()); // the same line; it now blocks too
+```
+
+The list is fetched in the background and refreshed about once a minute, allow
+entries always win, and it fails open: if the list can't be fetched, nobody is
+blocked. For this to block the right address, make sure the connector sees the
+real client IP (see "Behind a proxy" below).
+
 ## Confirming that the website is yours
 
 The adapters answer SiteWarden's ownership check by themselves. Press

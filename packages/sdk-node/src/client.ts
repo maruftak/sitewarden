@@ -10,6 +10,7 @@ import {
   type SiteConnection,
 } from "@soc/shared";
 import { hmacHex, sha256Hex } from "./crypto.ts";
+import { parseLists, type Lists } from "./blocklist.ts";
 
 export interface ClientOptions {
   /** The connection code from your site's Connect page. Holds the three values below. */
@@ -94,6 +95,29 @@ export class IngestClient {
   /** The key used for signatures and identifier hashes (SHA-256 of the secret). */
   key(): Promise<string> {
     return this.signingKey;
+  }
+
+  /**
+   * The site's allow and block lists for block mode, signed like an upload over
+   * an empty body. Null on any failure, so the caller fails open.
+   */
+  async lists(): Promise<Lists | null> {
+    try {
+      const timestamp = String(Date.now());
+      const signature = await hmacHex(await this.signingKey, `${timestamp}.`);
+      const res = await this.opts.fetch(`${this.connection.endpoint}/v1/blocklist`, {
+        headers: {
+          "x-site-key": this.connection.siteKey,
+          "x-timestamp": timestamp,
+          "x-signature": signature,
+        },
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!res.ok) return null;
+      return parseLists(await res.json());
+    } catch {
+      return null;
+    }
   }
 
   push(event: ServerEvent): void {
