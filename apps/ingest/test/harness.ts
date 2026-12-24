@@ -94,7 +94,16 @@ export function beacon(
 export async function signedEvents(
   site: TestSite,
   payload: unknown,
-  opts: { timestamp?: number; secret?: string; signature?: string; key?: string; env?: Env } = {},
+  opts: {
+    timestamp?: number;
+    secret?: string;
+    signature?: string;
+    key?: string;
+    env?: Env;
+    /** X-Source and the sender's address, as a connector would have them. */
+    source?: string;
+    from?: string;
+  } = {},
 ): Promise<{ res: Response; signature: string; body: string; timestamp: string }> {
   const body = typeof payload === "string" ? payload : JSON.stringify(payload);
   const timestamp = String(opts.timestamp ?? Date.now());
@@ -110,6 +119,8 @@ export async function signedEvents(
         "x-site-key": opts.key ?? site.publicKey,
         "x-timestamp": timestamp,
         "x-signature": signature,
+        ...(opts.source ? { "x-source": opts.source } : {}),
+        ...(opts.from ? { "cf-connecting-ip": opts.from } : {}),
       },
       body,
     },

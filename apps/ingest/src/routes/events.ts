@@ -1,26 +1,40 @@
 import { Hono } from "hono";
-import { eventBatchSchema, INGEST_LIMITS, PUBLIC_KEY_RE } from "@soc/shared";
-import { clientIp, fail, type IngestEnv } from "../context.ts";
-import { parseJson, readCapped } from "../lib/body.ts";
-import { siteForKey } from "../lib/keys.ts";
+import type { EventSource } from "@soc/detections";
 import { signatureHits } from "@soc/detections";
+import { eventBatchSchema, INGEST_LIMITS, PUBLIC_KEY_RE } from "@soc/shared";
+import { fail, type IngestEnv } from "../context.ts";
+import { parseJson, readCapped } from "../lib/body.ts";
 import { ingestConfig } from "../config.ts";
 import { MAX_VERIFICATIONS_PER_INVOCATION, settleBotClass } from "../lib/crawlers.ts";
-import { checkIngestLimits } from "../lib/limits.ts";
+import { signedLimit } from "../lib/limits.ts";
 import { classifyEvent, eventFields } from "../lib/points.ts";
 import { dailySalt, visitorHash } from "../lib/salt.ts";
-import { verifySignature } from "../lib/signature.ts";
+import { authenticate } from "../lib/authenticate.ts";
 import { writeTraffic } from "../lib/write.ts";
-import { toDetectionEvent } from "../monitor/events.ts";
+import { eventTime, toDetectionEvent } from "../monitor/events.ts";
 import type { MonitorItem } from "../monitor/site-monitor.ts";
 
 const REPLAY_TTL_S = INGEST_LIMITS.hmacMaxSkewMs / 1000;
 const replayUrl = (sig: string) => `https://ingest-cache.internal/replay/${sig}`;
 
+/** Connectors name themselves; anything else is one of the SDKs. */
+const SOURCES: Readonly<Record<string, EventSource>> = {
+  edge: "edge",
+  wordpress: "wordpress",
+  logs: "logs",
+};
+
 /**
- * Signed server events from SDKs and plugins (SPEC §6 Method 4, §8).
- * Auth and admin events are counted in Analytics Engine for now; storing them
- * as security events arrives with the detection engine (M3).
+ * Request text judged inside this Worker's 10 ms of CPU: several times an
+ * ordinary batch. Batches stuffed with very long addresses go over, and the
+ * rest is judged in the site's Durable Object, which has 30 seconds, so an
+ * attacker can't use up the time and have a whole batch dropped (ADR 0014).
+ */
+export const INLINE_CHARS = 32_000;
+
+/**
+ * Signed server events from SDKs, plugins and the edge connector (SPEC §6,
+ * §8): counted in Analytics Engine, then judged by the site's monitor.
  */
 export const eventRoutes = new Hono<IngestEnv>().post("/", async (c) => {
   const config = ingestConfig(c.env);
@@ -29,34 +43,25 @@ export const eventRoutes = new Hono<IngestEnv>().post("/", async (c) => {
   const raw = await readCapped(c.req.raw, INGEST_LIMITS.eventsMaxBytes);
   if (raw === null) return fail(c, 413, "too_large");
 
-  const retry = await checkIngestLimits(c.env, clientIp(c), key);
+  const now = Date.now();
+  const auth = await authenticate(c, key, raw, now);
+  if (!auth.ok) return auth.res;
+  const { site, signature, sentAt } = auth;
+  // Only this site's own signed calls count towards its limit.
+  const retry = await signedLimit(c.env, "events", key);
   if (retry) return c.json({ error: "rate_limited" }, 429, { "retry-after": String(retry) });
-
-  const site = await siteForKey(c.env, c.executionCtx, key);
-  if (!site?.verified) return fail(c, 401, "unknown_key");
-
-  const signature = c.req.header("x-signature");
-  const signed = await verifySignature(
-    site.secretKeyHash,
-    c.req.header("x-timestamp"),
-    signature,
-    raw,
-    Date.now(),
-  );
-  if (!signed.ok) return fail(c, 401, signed.reason);
 
   // Best-effort replay guard, per Cloudflare location (ADR 0008).
   const cache = caches.default;
-  if (await cache.match(replayUrl(signature ?? ""))) return fail(c, 401, "replayed");
+  if (await cache.match(replayUrl(signature))) return fail(c, 401, "replayed");
   await cache.put(
-    replayUrl(signature ?? ""),
+    replayUrl(signature),
     new Response("1", { headers: { "cache-control": `max-age=${REPLAY_TTL_S}` } }),
   );
 
   const parsed = eventBatchSchema.safeParse(parseJson(raw));
   if (!parsed.success) return fail(c, 400, "invalid");
-  // The edge connector identifies itself; everything else is an SDK or plugin.
-  const source = c.req.header("x-source") === "edge" ? "edge" : "sdk";
+  const source = SOURCES[c.req.header("x-source") ?? ""] ?? "sdk";
   const check = {
     dohUrl: config.dohUrl,
     ctx: c.executionCtx,
@@ -65,8 +70,8 @@ export const eventRoutes = new Hono<IngestEnv>().post("/", async (c) => {
   const salt = parsed.data.events.some((e) => e.type === "pageview")
     ? await dailySalt(c.env, c.executionCtx)
     : "";
-  const now = Date.now();
   const items: MonitorItem[] = [];
+  let chars = 0;
   for (const e of parsed.data.events) {
     const ua = e.ua ?? "";
     const bot = await settleBotClass(classifyEvent(e), ua, e.ip, check);
@@ -74,9 +79,11 @@ export const eventRoutes = new Hono<IngestEnv>().post("/", async (c) => {
     const fields = eventFields(site.domainAscii, e, source, { bot, visitorHash: visitor });
     // Page views relayed from the snippet are client-reported: counted, never detected on.
     if (e.type !== "pageview") {
-      const de = toDetectionEvent(e, source, bot, now);
-      const hits = signatureHits(de);
-      fields.rules = hits.map((h) => h.ruleId).join(",");
+      const de = toDetectionEvent(e, source, bot, eventTime(e.ts, sentAt, now));
+      chars += (de.path?.length ?? 0) + (de.query?.length ?? 0);
+      // Login and admin events wait for the monitor, which knows Tor's exits.
+      const hits = e.type === "request" && chars <= INLINE_CHARS ? signatureHits(de) : undefined;
+      fields.rules = hits?.map((h) => h.ruleId).join(",") ?? "";
       items.push({ e: de, hits });
     }
     await writeTraffic(c.env, config, site.siteId, fields);

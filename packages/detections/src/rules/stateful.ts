@@ -6,7 +6,7 @@
  */
 import { countryDistanceKm } from "../data/geo.ts";
 import { RULE_BY_ID } from "./catalogue.ts";
-import { adminPath } from "./signatures.ts";
+import { adminPath, isLoginAttempt } from "./signatures.ts";
 import type { DetectionEvent, Match, RuleSettings, Severity } from "./types.ts";
 
 interface Entry {
@@ -28,6 +28,12 @@ export interface History {
   set(identifierHash: string, history: LoginHistory): Promise<void>;
 }
 
+/**
+ * Batches from different connectors arrive out of step (the edge connector
+ * folds routine traffic for minutes), so windows keep entries this much
+ * longer and count only what falls inside the window that ends at the event.
+ */
+const LATE_MS = 5 * 60_000;
 const MAX_ENTRIES_PER_KEY = 2_000;
 const MAX_KEYS = 20_000;
 const HOUR = 3_600_000;
@@ -47,9 +53,12 @@ const minutes = (ms: number) =>
 export class WindowStore {
   private windows = new Map<string, Entry[]>();
 
+  /** Adds an entry and returns everything in the window that ends with it. */
   add(key: string, entry: Entry, windowMs: number): Entry[] {
-    const list = (this.windows.get(key) ?? []).filter((x) => entry.ts - x.ts < windowMs);
-    list.push(entry);
+    const all = this.windows.get(key) ?? [];
+    all.push(entry);
+    const newest = all.reduce((t, x) => Math.max(t, x.ts), 0);
+    const list = all.filter((x) => newest - x.ts < windowMs + LATE_MS);
     if (list.length > MAX_ENTRIES_PER_KEY) list.splice(0, list.length - MAX_ENTRIES_PER_KEY);
     this.windows.delete(key);
     this.windows.set(key, list);
@@ -57,11 +66,11 @@ export class WindowStore {
       const oldest = this.windows.keys().next().value;
       if (oldest !== undefined) this.windows.delete(oldest);
     }
-    return list;
+    return list.filter((x) => x.ts <= entry.ts && entry.ts - x.ts < windowMs);
   }
 
   peek(key: string, now: number, windowMs: number): Entry[] {
-    return (this.windows.get(key) ?? []).filter((x) => now - x.ts < windowMs);
+    return (this.windows.get(key) ?? []).filter((x) => x.ts <= now && now - x.ts < windowMs);
   }
 
   get size(): number {
@@ -77,7 +86,7 @@ interface Threshold {
   id: string;
   applies(e: DetectionEvent): boolean;
   key(e: DetectionEvent): string | null;
-  entry(e: DetectionEvent): Omit<Entry, "ts">;
+  entry(e: DetectionEvent, windowMs: number): Omit<Entry, "ts">;
   fires(list: Entry[], p: Readonly<Record<string, number>>): boolean;
   attacker(e: DetectionEvent, list: Entry[]): string;
   facts(
@@ -86,6 +95,16 @@ interface Threshold {
     p: Readonly<Record<string, number>>,
   ): Record<string, string | number>;
   possibleSuccess?: boolean;
+}
+
+/**
+ * How many of an event's folded requests fall inside one window. The edge
+ * connector sends "6 requests over 4 minutes" as one event; counting all six
+ * at once would make an ordinary visit look like a flood.
+ */
+export function requestsInWindow(e: DetectionEvent, windowMs: number): number {
+  const span = e.spanMs ?? 0;
+  return span <= windowMs ? e.count : Math.max(1, Math.ceil((e.count * windowMs) / span));
 }
 
 const failure = (e: DetectionEvent) => e.type === "auth.login.failure";
@@ -167,10 +186,25 @@ const THRESHOLDS: readonly Threshold[] = [
     }),
   },
   {
+    // Needs no login events: works from traffic alone (edge connector, logs).
+    id: "AUTH-010",
+    applies: isLoginAttempt,
+    key: (e) => e.ip,
+    entry: (e, w) => ({ n: requestsInWindow(e, w) }),
+    fires: (l, p) => sum(l) >= (p.count ?? 20),
+    attacker: (e) => e.ip,
+    facts: (e, l, p) => ({
+      count: sum(l),
+      path: e.path ?? "/",
+      ip: e.ip,
+      window: minutes((p.windowMinutes ?? 10) * 60_000),
+    }),
+  },
+  {
     id: "WEB-008",
     applies: (e) => request(e) && adminPath(e) !== null,
     key: (e) => e.ip,
-    entry: (e) => ({ n: e.count, d: adminPath(e) ?? undefined }),
+    entry: (e, w) => ({ n: requestsInWindow(e, w), d: adminPath(e) ?? undefined }),
     fires: (l, p) => distinct(l, (x) => x.d) >= (p.distinct ?? 5),
     attacker: (e) => e.ip,
     facts: (e, l, p) => ({
@@ -183,7 +217,7 @@ const THRESHOLDS: readonly Threshold[] = [
     id: "WEB-010",
     applies: (e) => request(e) && e.status === 404,
     key: (e) => e.ip,
-    entry: (e) => ({ n: e.count }),
+    entry: (e, w) => ({ n: requestsInWindow(e, w) }),
     fires: (l, p) => sum(l) >= (p.count ?? 50),
     attacker: (e) => e.ip,
     facts: (e, l, p) => ({
@@ -199,7 +233,7 @@ const THRESHOLDS: readonly Threshold[] = [
       (e.method ?? "").toUpperCase() === "POST" &&
       /\/xmlrpc\.php$/i.test(e.path ?? ""),
     key: (e) => e.ip,
-    entry: (e) => ({ n: e.count }),
+    entry: (e, w) => ({ n: requestsInWindow(e, w) }),
     fires: (l, p) => sum(l) >= (p.count ?? 10),
     attacker: (e) => e.ip,
     facts: (e, l, p) => ({
@@ -212,7 +246,7 @@ const THRESHOLDS: readonly Threshold[] = [
     id: "RATE-001",
     applies: request,
     key: (e) => e.ip,
-    entry: (e) => ({ n: e.count }),
+    entry: (e, w) => ({ n: requestsInWindow(e, w) }),
     fires: (l, p) => sum(l) >= (p.count ?? 300),
     attacker: (e) => e.ip,
     facts: (e, l, p) => ({
@@ -225,7 +259,10 @@ const THRESHOLDS: readonly Threshold[] = [
     id: "RATE-003",
     applies: (e) => request(e) && e.status !== undefined,
     key: () => "site",
-    entry: (e) => ({ n: e.count, d: (e.status ?? 0) >= 500 ? "5xx" : "ok" }),
+    entry: (e, w) => ({
+      n: requestsInWindow(e, w),
+      d: (e.status ?? 0) >= 500 ? "5xx" : "ok",
+    }),
     fires: (l, p) => {
       const total = sum(l);
       const errors = sum(l.filter((x) => x.d === "5xx"));
@@ -248,7 +285,7 @@ const THRESHOLDS: readonly Threshold[] = [
     applies: (e) =>
       request(e) && SCRAPER_CLASSES.has(e.bot) && (e.method ?? "GET").toUpperCase() === "GET",
     key: (e) => e.ip,
-    entry: (e) => ({ n: e.count }),
+    entry: (e, w) => ({ n: requestsInWindow(e, w) }),
     fires: (l, p) => sum(l) >= (p.count ?? 60),
     attacker: (e) => e.ip,
     facts: (e, l, p) => ({
@@ -312,7 +349,11 @@ export class StatefulDetector {
       if (key === null) continue;
       const p = this.params(t.id);
       const windowMs = (p.windowMinutes ?? 5) * 60_000;
-      const list = this.windows.add(`${t.id}|${key}`, { ts: e.ts, ...t.entry(e) }, windowMs);
+      const list = this.windows.add(
+        `${t.id}|${key}`,
+        { ts: e.ts, ...t.entry(e, windowMs) },
+        windowMs,
+      );
       if (!t.fires(list, p) || this.quiet(t.id, key, e.ts, windowMs)) continue;
       matches.push({
         ruleId: t.id,
@@ -408,6 +449,11 @@ export class StatefulDetector {
   private trackHour(e: DetectionEvent): Match | null {
     if (!request(e)) return null;
     const hour = Math.floor(e.ts / HOUR) * HOUR;
+    if (hour < this.currentHour) {
+      // Late: counts towards its own hour, which has already been judged.
+      if (this.hours.has(hour)) this.hours.set(hour, (this.hours.get(hour) ?? 0) + e.count);
+      return null;
+    }
     let match: Match | null = null;
     if (this.currentHour && hour > this.currentHour && this.enabled("RATE-002")) {
       const done = this.hours.get(this.currentHour) ?? 0;

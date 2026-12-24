@@ -77,6 +77,12 @@ export const serverEventSchema = z.object({
   asn: int(0, 2 ** 32 - 1).optional(),
   /** Requests folded into this one by the edge connector's pre-aggregation (ADR 0004 §4). */
   count: int(1, 100_000).optional(),
+  /** Time from the first folded request (ts) to the last, so a slow trickle isn't read as a burst. */
+  spanMs: int(0, 3_600_000).optional(),
+  /** The response's media type ("text/html"): tells a real exposed file from a friendly page. */
+  contentType: optText(64),
+  /** The path is one of the login pages the connector was configured with. */
+  loginPage: z.boolean().optional(),
   /** Page-view fields relayed from the snippet by the edge connector. */
   referrer: optText(512),
   webdriver: z.boolean().optional(),

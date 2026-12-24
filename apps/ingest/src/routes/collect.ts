@@ -1,11 +1,18 @@
 import { Hono } from "hono";
 import { collectSchema, INGEST_LIMITS } from "@soc/shared";
-import { clientIp, fail, geoOf, type IngestContext, type IngestEnv } from "../context.ts";
+import {
+  clientIp,
+  clientNetwork,
+  fail,
+  geoOf,
+  type IngestContext,
+  type IngestEnv,
+} from "../context.ts";
 import { parseJson, readCapped } from "../lib/body.ts";
 import { siteForKey } from "../lib/keys.ts";
 import { ingestConfig } from "../config.ts";
 import { MAX_VERIFICATIONS_PER_INVOCATION, settleBotClass } from "../lib/crawlers.ts";
-import { checkIngestLimits } from "../lib/limits.ts";
+import { beaconLimit } from "../lib/limits.ts";
 import { classifySnippet, collectFields } from "../lib/points.ts";
 import { dailySalt, visitorHash } from "../lib/salt.ts";
 import { writeTraffic } from "../lib/write.ts";
@@ -50,7 +57,7 @@ export const collectRoutes = new Hono<IngestEnv>()
     const payload = parsed.data;
 
     const ip = clientIp(c);
-    const retry = await checkIngestLimits(c.env, ip, payload.k);
+    const retry = await beaconLimit(c.env, clientNetwork(c), payload.k);
     if (retry) return c.json({ error: "rate_limited" }, 429, { "retry-after": String(retry) });
 
     const site = await siteForKey(c.env, c.executionCtx, payload.k);

@@ -62,6 +62,19 @@ export function unicodeEscapeDecode(s: string): string {
     .replace(/\\x([0-9a-f]{2})/gi, (_, h: string) => fromCode(parseInt(h, 16)));
 }
 
+/** SQL comments become spaces. A hand-written scan: a pattern would be quadratic on "/* /* /*". */
+function dropComments(s: string): string {
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const start = s.indexOf("/*", from);
+    const end = start < 0 ? -1 : s.indexOf("*/", start + 2);
+    if (end < 0) return out + s.slice(from);
+    out += `${s.slice(from, start)} `;
+    from = end + 2;
+  }
+}
+
 /**
  * The form every signature sees: repeatedly decoded until stable (catches
  * double encoding), "+" as space, SQL comments as spaces, whitespace
@@ -76,8 +89,7 @@ export function normalize(input: string): string {
   }
   // Newlines separate shell commands ("%0aid"), so they survive as "\n";
   // every other control character and whitespace run becomes one space.
-  return s
-    .replace(/\/\*.*?\*\//g, " ")
+  return dropComments(s)
     .replace(/\r\n?/g, "\n")
     .replace(/[^\S\n]+|[^\P{Cc}\n]/gu, " ")
     .replace(/ *\n[\n ]*/g, "\n")

@@ -1,5 +1,5 @@
 /**
- * The v1.0 rule catalogue (SPEC §9.3). Detections are data: each rule's
+ * The rule catalogue (SPEC §9.3, plus AUTH-010 from ADR 0014). Detections are data: each rule's
  * explanation, fixes, mapping and default thresholds live here; the matching
  * logic lives in signatures.ts and stateful.ts, keyed by id.
  */
@@ -182,6 +182,25 @@ export const RULES: readonly RuleMeta[] = [
       "If unexpected, remove the role and reset that account's password",
     ],
     params: {},
+  }),
+  r({
+    id: "AUTH-010",
+    name: "Password guessing on the login page",
+    kind: "threshold",
+    severity: "high",
+    stage: "attempt",
+    mitre: ["T1110"],
+    owasp: ["A07:2021"],
+    explain: {
+      simple: "One address keeps submitting your login form, far more often than a person would.",
+      expert: "{{count}} sign-in attempts on {{path}} from {{ip}} in {{window}}.",
+    },
+    fixes: [
+      "Block this address",
+      "Turn on two-factor sign-in for all admin accounts",
+      "Add a login rate limit or CAPTCHA",
+    ],
+    params: { count: 20, windowMinutes: 10, autoBlockHours: 0 },
   }),
   r({
     id: "WEB-001",

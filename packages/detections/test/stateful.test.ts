@@ -37,7 +37,114 @@ const fail = (over: Partial<DetectionEvent> = {}) =>
     ...over,
   });
 
+describe("folded and late traffic (edge connector)", () => {
+  const folded = (i: number, over: Partial<DetectionEvent> = {}) =>
+    ev({ ts: now() + i * 100, path: `/assets/${i}.js`, count: 6, spanMs: 250_000, ...over });
+
+  test("one person opening six pages in five minutes is not a flood", async () => {
+    tick(HOUR);
+    expect(
+      ids(
+        await feed(
+          detector(),
+          times(60, (i) => folded(i)),
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test("the same count inside one minute is", async () => {
+    tick(HOUR);
+    expect(
+      ids(
+        await feed(
+          detector(),
+          times(60, (i) => folded(i, { spanMs: 20_000 })),
+        ),
+      ),
+    ).toContain("RATE-001");
+  });
+
+  test("a late event is judged by its own minute, not by what came after it", async () => {
+    tick(HOUR);
+    const d = detector();
+    const t = now();
+    await feed(
+      d,
+      times(290, () => ev({ ts: t + 4 * 60_000, path: "/a" })),
+    );
+    expect(
+      ids(
+        await feed(
+          d,
+          times(20, () => ev({ ts: t, path: "/a" })),
+        ),
+      ),
+    ).toEqual([]);
+    // ...and doesn't make the detector forget the later ones.
+    expect(
+      ids(
+        await feed(
+          d,
+          times(10, () => ev({ ts: t + 4 * 60_000, path: "/a" })),
+        ),
+      ),
+    ).toContain("RATE-001");
+  });
+
+  test("an hour that has been judged isn't judged again by a late event", async () => {
+    const d = detector();
+    const base = Math.ceil(now() / HOUR) * HOUR + 30 * DAY;
+    for (let day = 4; day >= 1; day--) {
+      await d.process(ev({ ts: base - day * DAY, count: 30, spanMs: HOUR, ip: `192.0.2.${day}` }));
+    }
+    await d.process(ev({ ts: base, count: 200, spanMs: HOUR, ip: "192.0.2.9" }));
+    const next = await d.process(ev({ ts: base + HOUR + 1 }));
+    expect(ids(next)).toEqual(["RATE-002"]);
+    expect(await d.process(ev({ ts: base + HOUR - 1 }))).toEqual([]);
+    expect(ids(await d.process(ev({ ts: base + HOUR + 2 })))).toEqual([]);
+  });
+});
+
 describe("login rules", () => {
+  test("AUTH-010 spots password guessing from traffic alone", async () => {
+    const post = (over: Partial<DetectionEvent> = {}) =>
+      ev({ ts: tick(), method: "POST", path: "/login", ip: "192.0.2.77", status: 302, ...over });
+    const d = detector();
+    expect(
+      ids(
+        await feed(
+          d,
+          times(19, () => post()),
+        ),
+      ),
+    ).not.toContain("AUTH-010");
+    const [m] = await feed(d, [post()]);
+    expect(m).toMatchObject({
+      ruleId: "AUTH-010",
+      severity: "high",
+      attackerKey: "192.0.2.77",
+      facts: { count: 20, path: "/login" },
+    });
+    // Twenty people reading the login page, or signing in from twenty places, are fine.
+    expect(
+      ids(
+        await feed(
+          detector(),
+          times(40, () => post({ method: "GET" })),
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      ids(
+        await feed(
+          detector(),
+          times(40, (i) => post({ ip: `198.51.100.${i}` })),
+        ),
+      ),
+    ).not.toContain("AUTH-010");
+  });
+
   test("AUTH-001 fires once at 10 failures for one account; 9 stay quiet", async () => {
     const d = detector();
     expect(

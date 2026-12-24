@@ -1,16 +1,33 @@
 /** Turning signed server events into what the detection engine sees. */
-import { isHostingAsn, type BotClass, type DetectionEvent } from "@soc/detections";
+import {
+  isHostingAsn,
+  loginOutcome,
+  type BotClass,
+  type DetectionEvent,
+  type EventSource,
+} from "@soc/detections";
 import { redactQuery, truncateUtf8, type ServerEvent } from "@soc/shared";
+
+/** Connectors hold routine traffic back for minutes; anything older than this was stuck in a queue. */
+export const MAX_EVENT_AGE_MS = 15 * 60_000;
+
+/**
+ * When an event happened, on our clock. The signed X-Timestamp says how far
+ * the sender's clock is off, so a wrong clock moves nothing, and an event is
+ * never placed in the future or before the longest time a connector waits.
+ */
+export function eventTime(ts: number, sentAt: number, now: number): number {
+  return Math.min(now, Math.max(now - MAX_EVENT_AGE_MS, ts + (now - sentAt)));
+}
 
 export function toDetectionEvent(
   e: ServerEvent,
-  source: "sdk" | "edge",
+  source: EventSource,
   bot: BotClass,
-  now: number,
+  ts: number,
 ): DetectionEvent {
   return {
-    // Receive time, not the customer's clock: windows can't be gamed by a skewed timestamp.
-    ts: now,
+    ts,
     source,
     type: e.type,
     ip: e.ip,
@@ -29,7 +46,20 @@ export function toDetectionEvent(
     hosting: isHostingAsn(e.asn),
     tor: false,
     count: e.count ?? 1,
+    spanMs: e.spanMs,
+    contentType: e.contentType,
+    loginPage: e.loginPage,
   };
+}
+
+/**
+ * A sign-in read from traffic alone, for sites whose connector can't report
+ * logins itself. Null when the request isn't one or its outcome isn't certain.
+ */
+export function loginFromTraffic(e: DetectionEvent): DetectionEvent | null {
+  if (e.source !== "edge" && e.source !== "logs") return null;
+  const type = loginOutcome(e);
+  return type ? { ...e, type, query: undefined, reason: "seen on the login page" } : null;
 }
 
 /** Auth and admin events are stored even without a match (SPEC §8 step 7). */

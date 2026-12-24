@@ -33,6 +33,8 @@ export const DEFAULT_LIMIT = 100;
 /** D1 allows at most 100 bound parameters per statement. */
 const MAX_BOUND_PARAMS = 100;
 export const MAX_LIMIT = 1000;
+/** Grouped rows are small and already summed, so reports may read more of them. */
+export const MAX_GROUPS = 5000;
 
 export class ScopeError extends Error {
   override name = "ScopeError";
@@ -54,10 +56,10 @@ function allOf(...conditions: SQL[]): SQL {
   );
 }
 
-function clampLimit(limit: number | undefined): number {
+function clampLimit(limit: number | undefined, max = MAX_LIMIT): number {
   if (limit === undefined) return DEFAULT_LIMIT;
   if (!Number.isInteger(limit) || limit < 1) throw new ScopeError("Invalid limit");
-  return Math.min(limit, MAX_LIMIT);
+  return Math.min(limit, max);
 }
 
 function stripScopeKeys<V extends object>(values: V): V {
@@ -117,7 +119,7 @@ abstract class BaseScope<TBase extends OrgTable> {
       .from(table as SQLiteTable)
       .where(this.where(table, opts.where))
       .groupBy(...groups)
-      .limit(clampLimit(opts.limit ?? MAX_LIMIT));
+      .limit(clampLimit(opts.limit ?? MAX_LIMIT, MAX_GROUPS));
     return rows as (Record<K, unknown> & { n: number })[];
   }
 
@@ -140,7 +142,7 @@ abstract class BaseScope<TBase extends OrgTable> {
       .from(table as SQLiteTable)
       .where(this.where(table, opts.where))
       .groupBy(...groups)
-      .limit(clampLimit(opts.limit ?? MAX_LIMIT));
+      .limit(clampLimit(opts.limit ?? MAX_LIMIT, MAX_GROUPS));
     return rows as (Record<K, unknown> & Record<S, number>)[];
   }
 

@@ -6,16 +6,18 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import { and, eq, gt, isNull, or, inArray } from "drizzle-orm";
-import { createDb, schema, type SiteScope } from "@soc/db";
+import { createDb, NotFoundError, REPUTATION_WINDOW_MS, schema, type SiteScope } from "@soc/db";
 import {
   describeIncident,
   INCIDENT_IDLE_MS,
   RULE_BY_ID,
   matchesAny,
+  signatureHits,
   StatefulDetector,
   type DetectionEvent,
   type IncidentSnapshot,
   type ListEntry,
+  type LoginHistory,
   type Match,
   type RuleSettings,
   type Severity,
@@ -26,12 +28,13 @@ import { alertKind, severityRank, type AlertSeverity } from "@soc/notify";
 import { ingestConfig } from "../config.ts";
 import type { Env } from "../env.ts";
 import { loadChannels, sendAlerts, type AlertCandidate, type Channel } from "./alerts.ts";
-import { isAccountEvent, targetsLoginOrAdmin } from "./events.ts";
+import { isAccountEvent, loginFromTraffic, targetsLoginOrAdmin } from "./events.ts";
 import { summarize } from "./summary.ts";
 
 export interface MonitorItem {
   e: DetectionEvent;
-  hits: SignatureHit[];
+  /** Signature matches, when the ingest Worker had the CPU time to look for them. */
+  hits?: SignatureHit[];
 }
 
 export interface MonitorPayload {
@@ -69,6 +72,8 @@ type EventRow = typeof schema.securityEvents.$inferInsert;
 const FLUSH_MS = 60_000;
 /** First retry after a failed flush; doubles up to FLUSH_MS. */
 const RETRY_MS = 2_000;
+/** Far longer than any flush takes, alert timeouts included. */
+const FLUSH_STUCK_MS = 5 * 60_000;
 const FLUSH_AT = 50;
 const RELOAD_MS = 60_000;
 const GUARD_EVERY_MS = 10 * 60_000;
@@ -77,6 +82,16 @@ const SEVERITY_RANK: Record<Severity, number> = { low: 0, medium: 1, high: 2, cr
 const MAX_TRACKED = 500;
 /** Addresses the team used the dashboard from this recently are never auto-blocked. */
 const MEMBER_IP_WINDOW_MS = 30 * 86_400_000;
+/** Once a week a quiet monitor wakes up to clear out what it no longer needs. */
+const HOUSEKEEPING_MS = 7 * 86_400_000;
+/** Login history is only compared over 30 days (AUTH-005); keep a margin. */
+const LOGIN_HISTORY_MS = 60 * 86_400_000;
+/** Durable Object storage deletes at most 128 keys at a time. */
+const STORAGE_BATCH = 128;
+/** Bounds one tidy-up to about 25,000 entries per kind. */
+const HOUSEKEEPING_PAGES = 200;
+/** A site whose own code reports logins needs none read from its traffic. */
+const REAL_LOGINS_MS = 2 * 86_400_000;
 /** Workers AI notes per site per day (free daily allowance, SPEC §11). */
 const AI_DAILY_PER_SITE = 20;
 
@@ -99,47 +114,86 @@ export class SiteMonitor extends DurableObject<Env> {
   private guard = { factor: 1, unreported: 0, at: 0 };
   private tor: { set: ReadonlySet<string>; at: number } = { set: new Set(), at: 0 };
   private savedHour = 0;
-  private site = { domain: "", timezone: "UTC" };
+  private site = { domain: "", timezone: "UTC", answersEverything: false };
   private channels: { list: Channel[]; at: number } = { list: [], at: 0 };
   private ai = { day: "", n: 0 };
   private failures = 0;
+  /** The flush under way, and whether more work arrived since it started. */
+  private flushing: { since: number } | null = null;
+  private flushAgain = false;
+  /** When the site's own code (SDK or plugin) last reported a login. */
+  private realLoginsAt = 0;
   private teamIps: { set: ReadonlySet<string>; at: number } = { set: new Set(), at: 0 };
 
   /** Called by the ingest Worker once per signed batch (never per beacon). */
   async ingest(p: MonitorPayload): Promise<{ matches: number; stored: number }> {
-    await this.load(p.orgId, p.siteId);
+    try {
+      await this.load(p.orgId, p.siteId);
+    } catch (err) {
+      if (err instanceof NotFoundError) await this.forget();
+      throw err;
+    }
     const tor = await this.torExits();
-    let matches = 0;
-    let stored = 0;
+    const seen = { matches: 0, stored: 0 };
     // Sequence rules need time order; a batch can arrive out of order.
     const items = [...p.items].sort((a, b) => a.e.ts - b.e.ts);
     for (const { e, hits } of items) {
       e.tor = tor.has(e.ip);
       if (matchesAny({ ip: e.ip, asn: e.asn, country: e.country, ua: e.ua }, this.allow, e.ts))
         continue;
-      const enabled = (id: string) => this.settings.get(id)?.enabled ?? true;
-      const found: Match[] = [
-        ...hits.filter((h) => enabled(h.ruleId)).map((h) => ({ ...h, attackerKey: e.ip })),
-        ...(await (this.detector as StatefulDetector).process(e)),
-      ];
-      matches += found.length;
-      let incidentId: string | null = null;
-      for (const m of found) incidentId = this.correlate(m, e);
-      if (found.length > 0 || isAccountEvent(e)) {
-        if (this.keep(e.ts)) {
-          this.pending.push(this.row(e, found, incidentId));
-          stored += 1;
-        }
-      }
+      await this.judge(e, hits, seen);
+      await this.noteRealLogin(e);
+      const login = this.realLoginsRecent(e.ts) ? null : loginFromTraffic(e);
+      if (login) await this.judge(login, undefined, seen);
     }
     await this.saveHourly();
     if (this.pending.length || [...this.incidents.values()].some((i) => i.dirty)) {
       await this.ctx.storage.put("pending", this.pending);
       // High and critical alerts can't wait for the minute flush (SPEC §15 M4: within 60 s).
       if (this.pending.length >= FLUSH_AT || this.urgentAlert()) await this.flushOrRetry();
-      else await this.schedule();
+      else await this.schedule(FLUSH_MS);
     }
-    return { matches, stored };
+    return seen;
+  }
+
+  /** Runs every rule on one event, updates incidents and buffers it if it matters. */
+  private async judge(
+    e: DetectionEvent,
+    hits: SignatureHit[] | undefined,
+    seen: { matches: number; stored: number },
+  ): Promise<void> {
+    const enabled = (id: string) => this.settings.get(id)?.enabled ?? true;
+    const found: Match[] = [
+      ...(hits ?? signatureHits(e))
+        .filter((h) => enabled(h.ruleId))
+        .map((h) => this.weigh({ ...h, attackerKey: e.ip })),
+      ...(await (this.detector as StatefulDetector).process(e)),
+    ];
+    seen.matches += found.length;
+    let incidentId: string | null = null;
+    for (const m of found) incidentId = this.correlate(m, e);
+    if ((found.length > 0 || isAccountEvent(e)) && this.keep(e.ts)) {
+      this.pending.push(this.row(e, found, incidentId));
+      seen.stored += 1;
+    }
+  }
+
+  /** On a site that answers 200 to every address, a 200 proves nothing. */
+  private weigh(m: Match): Match {
+    return m.statusOnly && this.site.answersEverything
+      ? { ...m, severity: m.statusOnly, possibleSuccess: false }
+      : m;
+  }
+
+  private realLoginsRecent(now: number): boolean {
+    return now - this.realLoginsAt < REAL_LOGINS_MS;
+  }
+
+  private async noteRealLogin(e: DetectionEvent): Promise<void> {
+    if (!e.type.startsWith("auth.") || (e.source !== "sdk" && e.source !== "wordpress")) return;
+    // One write a day is enough to remember it.
+    if (e.ts - this.realLoginsAt > 86_400_000) await this.ctx.storage.put("realLogins", e.ts);
+    this.realLoginsAt = Math.max(this.realLoginsAt, e.ts);
   }
 
   private urgentAlert(): boolean {
@@ -158,30 +212,128 @@ export class SiteMonitor extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
-    await this.flushOrRetry();
+    try {
+      if (!this.detector) await this.restore();
+      if (!this.detector) return;
+      await this.flushOrRetry();
+      await this.housekeeping();
+    } catch (err) {
+      // The database was unreachable: nothing is lost, so just come back.
+      console.error("monitor alarm failed", err instanceof Error ? err.name : "unknown");
+      await this.ctx.storage.setAlarm(Date.now() + FLUSH_MS);
+    }
   }
 
   /**
+   * One flush at a time. Alerts take seconds to deliver and an attack doesn't
+   * pause for them: a second flush running alongside would see the same
+   * incident as not yet alerted and send the message again. Work that arrives
+   * meanwhile is picked up by one more round.
+   *
    * A failed flush keeps everything it hadn't written (events stay buffered,
    * incidents stay dirty) and tries again shortly, backing off to a minute.
    */
-  private async flushOrRetry(): Promise<void> {
-    try {
-      await this.flush();
-      this.failures = 0;
-    } catch (err) {
-      this.failures += 1;
-      // Name only: D1 errors can carry query parameters, which are attacker data.
-      console.error("monitor flush failed", err instanceof Error ? err.name : "unknown");
-      const delay = Math.min(FLUSH_MS, RETRY_MS * 2 ** (this.failures - 1));
-      await this.ctx.storage.setAlarm(Date.now() + delay);
+  private async flushOrRetry(now = Date.now()): Promise<void> {
+    // The age check frees a flush whose caller went away halfway through.
+    if (this.flushing && now - this.flushing.since < FLUSH_STUCK_MS) {
+      this.flushAgain = true;
+      return;
     }
+    const run = { since: now };
+    this.flushing = run;
+    try {
+      await this.flushRounds();
+    } finally {
+      if (this.flushing === run) this.flushing = null;
+    }
+  }
+
+  private async flushRounds(): Promise<void> {
+    do {
+      this.flushAgain = false;
+      try {
+        await this.flush();
+        this.failures = 0;
+      } catch (err) {
+        if (err instanceof NotFoundError) return this.forget();
+        this.failures += 1;
+        // Name only: D1 errors can carry query parameters, which are attacker data.
+        console.error("monitor flush failed", err instanceof Error ? err.name : "unknown");
+        const delay = Math.min(FLUSH_MS, RETRY_MS * 2 ** (this.failures - 1));
+        await this.ctx.storage.setAlarm(Date.now() + delay);
+        return;
+      }
+    } while (this.flushAgain && (this.pending.length >= FLUSH_AT || this.urgentAlert()));
+    // Anything else that arrived meanwhile goes with the next minute's flush.
+    if (this.pending.length || [...this.incidents.values()].some((i) => i.dirty))
+      await this.schedule(FLUSH_MS);
+  }
+
+  /**
+   * The site or its workspace was deleted: drop everything held about it
+   * (SPEC §12). Without this a monitor would keep retrying writes for a site
+   * that no longer exists, and keep its login history for ever.
+   */
+  private async forget(): Promise<void> {
+    this.orgId = "";
+    this.siteId = "";
+    this.detector = null;
+    this.incidents.clear();
+    this.pending = [];
+    this.allow = [];
+    this.settings = new Map();
+    this.realLoginsAt = 0;
+    this.failures = 0;
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+  }
+
+  /**
+   * Weekly tidy-up: confirms the site still exists (load() throws if not),
+   * and drops login history and address sightings nothing compares any more.
+   */
+  private async housekeeping(now = Date.now()): Promise<void> {
+    if (!this.orgId) return;
+    const last = (await this.ctx.storage.get<number>("tidied")) ?? 0;
+    if (now - last >= HOUSEKEEPING_MS) {
+      try {
+        await createDb(this.env).forOrg(this.orgId).forSite(this.siteId);
+      } catch (err) {
+        if (err instanceof NotFoundError) return this.forget();
+        throw err;
+      }
+      await this.prune<LoginHistory>("login:", (v) => now - (v.last?.ts ?? 0) > LOGIN_HISTORY_MS);
+      await this.prune<number>("sighted:", (at) => now - at > REPUTATION_WINDOW_MS);
+      await this.ctx.storage.put("tidied", now);
+    }
+    if ((await this.ctx.storage.getAlarm()) === null) await this.schedule(HOUSEKEEPING_MS);
+  }
+
+  /** Deletes stored entries under a prefix that `old` says are no longer needed. */
+  private async prune<T>(prefix: string, old: (value: T) => boolean): Promise<void> {
+    let startAfter: string | undefined;
+    for (let page = 0; page < HOUSEKEEPING_PAGES; page++) {
+      const entries = await this.ctx.storage.list<T>({ prefix, startAfter, limit: STORAGE_BATCH });
+      const stale = [...entries].filter(([, v]) => old(v)).map(([k]) => k);
+      if (stale.length) await this.ctx.storage.delete(stale);
+      if (entries.size < STORAGE_BATCH) return;
+      startAfter = [...entries.keys()].at(-1);
+    }
+  }
+
+  /** True the first time this site reports an address in a week (shared reputation). */
+  private async firstSighting(ip: string, now: number): Promise<boolean> {
+    const key = `sighted:${ip}`;
+    const at = await this.ctx.storage.get<number>(key);
+    if (at !== undefined && now - at < REPUTATION_WINDOW_MS) return false;
+    await this.ctx.storage.put(key, now);
+    return true;
   }
 
   /** Writes buffered events and changed incidents in one go. */
   async flush(now = Date.now()): Promise<{ events: number; incidents: number }> {
-    if (!this.orgId) await this.restore();
-    if (!this.orgId) return { events: 0, incidents: 0 };
+    if (!this.detector) await this.restore();
+    if (!this.detector) return { events: 0, incidents: 0 };
     const scope = await createDb(this.env).forOrg(this.orgId).forSite(this.siteId);
     // Events that arrive while this runs are buffered behind these.
     const events = this.pending;
@@ -201,7 +353,12 @@ export class SiteMonitor extends DurableObject<Env> {
     for (const inc of changed) {
       const s = inc.snapshot;
       if (inc.isNew && !inc.sighted && s.ip && s.attackerKey === s.ip) {
-        const rep = await db.ipReputation.record(s.ip, Object.keys(s.rules));
+        const rep = await db.ipReputation.record(
+          s.ip,
+          Object.keys(s.rules),
+          await this.firstSighting(s.ip, now),
+          now,
+        );
         s.reputation = rep.score;
         s.otherSites = rep.seenOnSitesCount - 1;
         inc.sighted = true;
@@ -450,7 +607,9 @@ export class SiteMonitor extends DurableObject<Env> {
     if (!s.ipsSeen.includes(e.ip) && s.ipsSeen.length < MAX_TRACKED) s.ipsSeen.push(e.ip);
     s.accounts = s.accountsSeen.length;
     s.ips = s.ipsSeen.length;
-    inc.lastSeen = e.ts;
+    // Late events (folded traffic) never move an incident back in time.
+    inc.firstSeen = Math.min(inc.firstSeen, e.ts);
+    inc.lastSeen = Math.max(inc.lastSeen, e.ts);
     inc.dirty = true;
     this.incidents.set(m.attackerKey, inc);
     return inc.id;
@@ -558,26 +717,33 @@ export class SiteMonitor extends DurableObject<Env> {
     this.guard = { factor, unreported: 0, at: now };
   }
 
-  private async schedule(): Promise<void> {
-    const at = Date.now() + FLUSH_MS;
+  private async schedule(inMs: number): Promise<void> {
+    const at = Date.now() + inMs;
     const current = await this.ctx.storage.getAlarm();
     if (current === null || current > at) await this.ctx.storage.setAlarm(at);
   }
 
+  private loading: Promise<void> | null = null;
+
+  /**
+   * Loads the site's settings, lists and open incidents, and refreshes them
+   * once a minute. Calls that arrive together share one load, so none starts
+   * judging events with half of it in place.
+   */
   private async load(orgId: string, siteId: string): Promise<void> {
     if (!idSchema.safeParse(orgId).success || !idSchema.safeParse(siteId).success)
       throw new Error("bad ids");
     if (this.siteId && this.siteId !== siteId) throw new Error("monitor serves one site only");
-    const first = !this.siteId;
-    this.orgId = orgId;
-    this.siteId = siteId;
-    if (first) {
-      await this.ctx.storage.put("ids", { orgId, siteId });
-      this.pending = (await this.ctx.storage.get<EventRow[]>("pending")) ?? [];
-    }
+    if (this.detector && Date.now() - this.loadedAt < RELOAD_MS) return;
+    this.loading ??= this.loadNow(orgId, siteId).finally(() => {
+      this.loading = null;
+    });
+    await this.loading;
+  }
+
+  private async loadNow(orgId: string, siteId: string): Promise<void> {
+    const first = !this.detector;
     const now = Date.now();
-    if (!first && now - this.loadedAt < RELOAD_MS) return;
-    this.loadedAt = now;
     const scope = await createDb(this.env).forOrg(orgId).forSite(siteId);
     const [lists, overrides] = await Promise.all([
       scope.select(schema.lists, {
@@ -593,22 +759,20 @@ export class SiteMonitor extends DurableObject<Env> {
     const site = await createDb(this.env)
       .forOrg(orgId)
       .first(schema.sites, eq(schema.sites.id, siteId));
-    if (site) this.site = { domain: site.domainDisplay, timezone: site.timezone };
+    if (site) {
+      this.site = {
+        domain: site.domainDisplay,
+        timezone: site.timezone,
+        answersEverything: site.settings.answersEverything === true,
+      };
+    }
     this.settings = new Map(
       overrides.map((o) => [
         o.ruleId,
         { enabled: o.enabled, params: o.params as Record<string, number> },
       ]),
     );
-    if (this.detector) {
-      this.detector.updateSettings(this.settings);
-    } else {
-      this.detector = new StatefulDetector(this.settings, {
-        get: (k) => this.ctx.storage.get(`login:${k}`),
-        set: (k, v) => this.ctx.storage.put(`login:${k}`, v),
-      });
-      this.detector.restoreHourly(await this.ctx.storage.get("hourly"));
-    }
+    if (this.detector) this.detector.updateSettings(this.settings);
     if (first) {
       const open = await scope.select(schema.incidents, {
         where: and(
@@ -629,13 +793,33 @@ export class SiteMonitor extends DurableObject<Env> {
           dirty: false,
         });
       }
+      const storage = this.ctx.storage;
+      this.pending = (await storage.get<EventRow[]>("pending")) ?? [];
+      this.realLoginsAt = (await storage.get<number>("realLogins")) ?? 0;
+      const detector = new StatefulDetector(this.settings, {
+        get: (k) => storage.get(`login:${k}`),
+        set: (k, v) => storage.put(`login:${k}`, v),
+      });
+      detector.restoreHourly(await storage.get("hourly"));
+      await storage.put("ids", { orgId, siteId });
+      this.orgId = orgId;
+      this.siteId = siteId;
+      // Last: its presence means everything above is in place.
+      this.detector = detector;
     }
+    this.loadedAt = now;
   }
 
   /** After an eviction, an alarm can arrive before any ingest call. */
   private async restore(): Promise<void> {
     const ids = await this.ctx.storage.get<{ orgId: string; siteId: string }>("ids");
-    if (ids) await this.load(ids.orgId, ids.siteId);
+    if (!ids) return;
+    try {
+      await this.load(ids.orgId, ids.siteId);
+    } catch (err) {
+      if (!(err instanceof NotFoundError)) throw err;
+      await this.forget();
+    }
   }
 
   private async saveHourly(): Promise<void> {

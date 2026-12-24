@@ -1,14 +1,16 @@
 import { describe, expect, test } from "vitest";
 import { constantTimeEqual } from "../src/lib/crypto.ts";
 import {
-  checkIngestLimits,
+  beaconLimit,
   IP_LIMIT,
   KEY_LIMIT,
   memoryLimit,
   resetMemoryLimits,
+  signedLimit,
 } from "../src/lib/limits.ts";
 import { eventFields, pathOnly, referrerHost, statusClass } from "../src/lib/points.ts";
 import { verifySignature } from "../src/lib/signature.ts";
+import { eventTime, MAX_EVENT_AGE_MS } from "../src/monitor/events.ts";
 import { testEnv } from "./harness.ts";
 
 describe("in-isolate fallback limiter", () => {
@@ -29,12 +31,27 @@ describe("in-isolate fallback limiter", () => {
   test("used when no binding is configured: IP first, then key", async () => {
     resetMemoryLimits();
     const e = testEnv({ LIMIT_IP: undefined, LIMIT_KEY: undefined });
-    for (let i = 0; i < IP_LIMIT.limit; i++)
-      expect(await checkIngestLimits(e, "ip1", "pk")).toBe(0);
-    expect(await checkIngestLimits(e, "ip1", "pk")).toBe(10);
+    for (let i = 0; i < IP_LIMIT.limit; i++) expect(await beaconLimit(e, "ip1", "pk")).toBe(0);
+    expect(await beaconLimit(e, "ip1", "pk")).toBe(10);
     resetMemoryLimits();
-    for (let i = 0; i < KEY_LIMIT.limit; i++) await checkIngestLimits(e, `ip-${i}`, "pk2");
-    expect(await checkIngestLimits(e, "fresh-ip", "pk2")).toBe(60);
+    for (let i = 0; i < KEY_LIMIT.limit; i++) await beaconLimit(e, `ip-${i}`, "pk2");
+    expect(await beaconLimit(e, "fresh-ip", "pk2")).toBe(60);
+    // A flood of beacons for a public key leaves the site's signed calls alone.
+    expect(await signedLimit(e, "events", "pk2")).toBe(0);
+  });
+});
+
+describe("event times", () => {
+  const now = 1_800_000_000_000;
+  const MIN = 60_000;
+  test.each([
+    ["right clock, held back 4 minutes", now - 4 * MIN, now, now - 4 * MIN],
+    ["clock 3 minutes fast", now + 2 * MIN, now + 3 * MIN, now - MIN],
+    ["clock 3 minutes slow", now - 4 * MIN, now - 3 * MIN, now - MIN],
+    ["never in the future", now + MIN, now, now],
+    ["never older than a connector waits", now - 60 * MIN, now, now - MAX_EVENT_AGE_MS],
+  ])("%s", (_label, ts, sentAt, expected) => {
+    expect(eventTime(ts, sentAt, now)).toBe(expected);
   });
 });
 

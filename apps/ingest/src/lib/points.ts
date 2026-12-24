@@ -3,7 +3,13 @@
  * (layout: packages/shared/src/traffic.ts, ADR 0008). Nothing personal: no
  * IP, no query string, referrer host only.
  */
-import { botName, classifyBot, deviceClass, type BotClass } from "@soc/detections";
+import {
+  botName,
+  classifyBot,
+  deviceClass,
+  type BotClass,
+  type EventSource,
+} from "@soc/detections";
 import {
   truncateUtf8,
   type CollectPayload,
@@ -91,7 +97,7 @@ export function collectFields(
 export function eventFields(
   siteDomain: string,
   e: ServerEvent,
-  source: "sdk" | "edge",
+  source: EventSource,
   ctx: { bot: BotClass; visitorHash: string },
 ): TrafficFields {
   return {

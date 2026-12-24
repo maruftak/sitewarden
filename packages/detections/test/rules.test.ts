@@ -1,14 +1,20 @@
 import { describe, expect, test } from "vitest";
 import { normalize } from "../src/decode.ts";
 import { RULES } from "../src/rules/catalogue.ts";
-import { SIGNATURES, adminPath, signatureHits } from "../src/rules/signatures.ts";
+import {
+  SIGNATURES,
+  adminPath,
+  isLoginAttempt,
+  loginOutcome,
+  signatureHits,
+} from "../src/rules/signatures.ts";
 import { ev, req } from "./fixtures/events.ts";
 import { SIGNATURE_FIXTURES } from "./fixtures/signatures.ts";
 
 describe("catalogue", () => {
-  test("30 rules, unique ids, every one explained and mapped", () => {
-    expect(RULES).toHaveLength(30);
-    expect(new Set(RULES.map((r) => r.id)).size).toBe(30);
+  test("31 rules, unique ids, every one explained and mapped", () => {
+    expect(RULES).toHaveLength(31);
+    expect(new Set(RULES.map((r) => r.id)).size).toBe(31);
     for (const r of RULES) {
       expect(r.explain.simple.length, r.id).toBeGreaterThan(20);
       expect(r.explain.expert.length, r.id).toBeGreaterThan(10);
@@ -44,6 +50,34 @@ describe("signature details", () => {
     expect(probe).toMatchObject({ severity: "medium", possibleSuccess: false });
   });
 
+  test("a site that answers every address with its home page hasn't leaked a file", () => {
+    const html = { status: 200, contentType: "text/html" };
+    const [spa] = signatureHits(req("/.env", "", html));
+    expect(spa).toMatchObject({ severity: "medium", possibleSuccess: false });
+    expect(spa?.statusOnly).toBeUndefined();
+    // The same answer as plain text or a download is the real file.
+    for (const contentType of ["text/plain", "application/octet-stream"]) {
+      const [real] = signatureHits(req("/.env", "", { status: 200, contentType }));
+      expect(real).toMatchObject({ severity: "critical", possibleSuccess: true });
+      expect(real?.statusOnly).toBeUndefined();
+    }
+    // phpinfo() is a web page, so only the status speaks for it.
+    expect(signatureHits(req("/phpinfo.php", "", html))[0]).toMatchObject({
+      severity: "critical",
+      statusOnly: "medium",
+    });
+    // Without a media type (server logs), the status is all there is.
+    expect(signatureHits(req("/.env", "", { status: 200 }))[0]?.statusOnly).toBe("medium");
+  });
+
+  test("a web shell's 200 is only as good as the site's 404", () => {
+    expect(signatureHits(req("/uploads/x.php", "", { status: 200 }))[0]).toMatchObject({
+      severity: "critical",
+      possibleSuccess: true,
+      statusOnly: "medium",
+    });
+  });
+
   test("facts name where the payload was and show a short sample", () => {
     const [hit] = signatureHits(req("/s", `q=<script>${"x".repeat(200)}</script>`));
     expect(hit?.facts.where).toBe("the query string");
@@ -76,6 +110,77 @@ describe("signature details", () => {
     expect(adminPath(req("/Admin/login"))).toBe("/admin");
     expect(adminPath(req("/administration-of-cats"))).toBeNull();
     expect(adminPath(ev({ path: undefined }))).toBeNull();
+  });
+});
+
+describe("login attempts seen from traffic alone", () => {
+  const post = (path: string, query = "", over = {}) =>
+    req(path, query, { method: "POST", ...over });
+
+  test.each([
+    ["/wp-login.php", ""],
+    ["/wp-login.php", "action=login"],
+    ["/login", ""],
+    ["/account/login/", ""],
+    ["/users/sign_in", ""],
+    ["/api/auth/signin", ""],
+    ["/Login.aspx", ""],
+    ["/administrator/index.php", ""],
+  ])("POST %s?%s is one", (path, query) => {
+    expect(isLoginAttempt(post(path, query))).toBe(true);
+  });
+
+  test.each([
+    ["/wp-login.php", "action=lostpassword"],
+    ["/wp-login.php", "action=register"],
+    ["/blog/how-to-login-safely", ""],
+    ["/checkout", ""],
+    ["/loginhelp", ""],
+  ])("POST %s?%s is not", (path, query) => {
+    expect(isLoginAttempt(post(path, query))).toBe(false);
+  });
+
+  test("reading the login page isn't; a page the connector was told about is", () => {
+    expect(isLoginAttempt(req("/login"))).toBe(false);
+    expect(isLoginAttempt(post("/members/enter"))).toBe(false);
+    expect(isLoginAttempt(post("/members/enter", "", { loginPage: true }))).toBe(true);
+    expect(isLoginAttempt(ev({ type: "auth.login.failure", method: "POST" }))).toBe(false);
+  });
+
+  test.each([
+    ["/wp-login.php", 200, "auth.login.failure"],
+    ["/wp-login.php", 302, "auth.login.success"],
+    ["/wp-login.php", 403, "auth.login.failure"],
+    ["/wp-login.php", 500, null],
+    ["/login", 401, "auth.login.failure"],
+    ["/login", 429, "auth.login.failure"],
+    // Many frameworks redirect either way: we don't guess.
+    ["/login", 302, null],
+    ["/login", 200, null],
+  ])("%s answering %i means %s", (path, status, outcome) => {
+    expect(loginOutcome(post(path, "", { status }))).toBe(outcome);
+  });
+});
+
+describe("cost", () => {
+  test("no request is slow to judge, whatever it is stuffed with", () => {
+    const seeds = [
+      "<img ", "<svg on", "<a on ", "<img onerror", "<iframe src", "< img ", "' or ", "'or'",
+      " or 1", "or 1 or (", "order by ", "..", "../", "../a", "/..;", ";cat -a ", "|curl -aa ",
+      ";curl ", "`id ", "php://x", "data://", "glob://a", "/images/", "/images/a.", "/uploads/",
+      "/cgi-bin/../", "/dana-na/", "/wp-admin/admin-ajax.php?", "/solr/admin/cores?", "javascript:",
+      "javascript:a.", "onload=a", "{{", "${", "$(", "/*", "%25", "%2525", "&#x3c;", "\\u003c",
+      " ", "\n ", "_", "a=", ".env", ".php", "/login",
+    ]; // prettier-ignore
+    const hostile = seeds.flatMap((s) => [
+      req(`/${s.repeat(2048).slice(0, 2047)}`),
+      req("/x", s.repeat(1024).slice(0, 1024)),
+    ]);
+    for (const e of hostile) signatureHits(e);
+    const start = performance.now();
+    for (const e of hostile) signatureHits(e);
+    // A batch is up to 100 events in a 10 ms budget; tests run on slower, busier machines.
+    expect((performance.now() - start) / hostile.length).toBeLessThan(0.5);
   });
 });
 
