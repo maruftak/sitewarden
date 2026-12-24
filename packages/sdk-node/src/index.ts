@@ -18,7 +18,14 @@ export interface MonitorOptions extends ClientOptions {
    * (say, a CDN that sets its own header). Return only what you can trust.
    */
   clientIp?: (req: RequestLike) => string;
+  /**
+   * For serverless hosts, which stop a function once it has answered: keeps it
+   * going until the report is sent. Found by itself on Vercel; elsewhere pass
+   * your host's own function.
+   */
+  waitUntil?: WaitUntil;
 }
+export type WaitUntil = (promise: Promise<unknown>) => void;
 export type { RequestLike } from "./request.ts";
 export { maskIdentifier } from "./identity.ts";
 export { clientIp };
@@ -82,6 +89,13 @@ export interface Monitor {
   flush(): Promise<void>;
   close(): Promise<void>;
   stats(): ClientStats;
+}
+
+/** What `waitUntil` from @vercel/functions uses, without needing that package. */
+function vercelWaitUntil(): WaitUntil | undefined {
+  const context = (globalThis as Record<symbol, unknown>)[Symbol.for("@vercel/request-context")] as
+    { get?: () => { waitUntil?: WaitUntil } | undefined } | undefined;
+  return context?.get?.()?.waitUntil;
 }
 
 /** "text/html" from whatever a framework's getHeader returns. */
@@ -193,6 +207,23 @@ export function createMonitor(options: MonitorOptions): Monitor {
       return flushAll();
     }));
 
+  /**
+   * Asks a serverless host to wait for one request's report. Called when the
+   * request starts, while the host still knows which one it is; the function
+   * it returns is called when the request is over.
+   */
+  function hold(): ((status: number) => void) | undefined {
+    let settle: () => void = () => undefined;
+    try {
+      const wait = options.waitUntil ?? vercelWaitUntil();
+      if (!wait) return undefined;
+      wait(new Promise<void>((resolve) => (settle = resolve)));
+    } catch {
+      return undefined;
+    }
+    return (status) => void (status >= 400 ? flushAll() : flushSoon()).finally(settle);
+  }
+
   /** The website answers its own ownership check, so nobody has to edit DNS. */
   const proof = (req: RequestLike) =>
     client.verifyToken && splitUrl(req).path === VERIFY_PATH ? client.verifyToken : null;
@@ -233,6 +264,7 @@ export function createMonitor(options: MonitorOptions): Monitor {
           return;
         }
         const start = performance.now();
+        const release = hold();
         let done = false;
         const finish = () => {
           if (done) return;
@@ -244,6 +276,7 @@ export function createMonitor(options: MonitorOptions): Monitor {
             bytes: Number.isFinite(len) ? len : undefined,
             contentType: mediaType(res.getHeader?.("content-type")),
           });
+          release?.(res.statusCode);
         };
         res.once("finish", finish);
         res.once("close", finish);
@@ -252,8 +285,11 @@ export function createMonitor(options: MonitorOptions): Monitor {
     },
     fastify() {
       return (instance, _opts, done) => {
+        const releases = new WeakMap<object, (status: number) => void>();
         instance.addHook("onRequest", async (request, reply) => {
           const token = proof(request);
+          const release = token ? undefined : hold();
+          if (release) releases.set(request, release);
           if (!token) return undefined;
           reply.header("content-type", "text/plain; charset=utf-8");
           reply.header("cache-control", "no-store");
@@ -279,6 +315,7 @@ export function createMonitor(options: MonitorOptions): Monitor {
               contentType: mediaType(reply.getHeader?.("content-type")),
             },
           );
+          releases.get(request)?.(reply.statusCode);
         });
         done();
       };

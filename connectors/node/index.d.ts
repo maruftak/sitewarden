@@ -29,6 +29,8 @@ export interface MonitorOptions {
   loginPaths?: string[];
   /** Reads the visitor's address in setups the default can't know. Return only what you can trust. */
   clientIp?: (req: RequestLike) => string;
+  /** Keeps a serverless function going until the report is sent. Found by itself on Vercel. */
+  waitUntil?: (promise: Promise<unknown>) => void;
   /** How often waiting events are sent. Default: 5 seconds. */
   flushIntervalMs?: number;
   /** Events per delivery, at most 100. Default: 50. */

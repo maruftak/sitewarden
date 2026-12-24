@@ -439,6 +439,52 @@ describe("framework adapters", () => {
     await m.flush();
   });
 
+  test("serverless: the host waits until the report is sent, and no longer", async () => {
+    vi.useFakeTimers();
+    const ingest = fakeIngest();
+    const m = monitorWith(ingest, { flushIntervalMs: 3_600_000 });
+    const waits: Promise<unknown>[] = [];
+    const context = { get: () => ({ waitUntil: (p: Promise<unknown>) => void waits.push(p) }) };
+    vi.stubGlobal(Symbol.for("@vercel/request-context") as never, context);
+    const visit = (url: string, statusCode: number) => {
+      const res = Object.assign(new EventEmitter(), { statusCode });
+      m.express()({ url, headers: {} }, res, () => undefined);
+      return res;
+    };
+    let settled = 0;
+    const page = visit("/menu", 200);
+    void waits[0]?.then(() => (settled += 1));
+    expect(waits).toHaveLength(1);
+    page.emit("finish");
+    await vi.advanceTimersByTimeAsync(NEXT_WAIT_MS - 10);
+    expect([ingest.sent.length, settled]).toEqual([0, 0]);
+    await vi.advanceTimersByTimeAsync(20);
+    await waits[0];
+    expect(ingest.sent).toHaveLength(1);
+
+    visit("/wp-login.php", 404).emit("close");
+    await vi.advanceTimersByTimeAsync(0);
+    await waits[1];
+    expect(ingest.sent).toHaveLength(2);
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+
+    // Fastify, with the host's function passed in.
+    const own = vi.fn();
+    const f = monitorWith(ingest, { waitUntil: own });
+    const hooks: Record<string, (req: unknown, reply: unknown) => Promise<unknown>> = {};
+    f.fastify()(
+      { addHook: (name: string, fn: never) => (hooks[name] = fn) } as never,
+      {},
+      () => undefined,
+    );
+    const request = { url: "/x", headers: {} };
+    await hooks.onRequest?.(request, {});
+    await hooks.onResponse?.(request, { statusCode: 500 });
+    await own.mock.calls[0]?.[0];
+    expect(ingest.sent).toHaveLength(3);
+  });
+
   test("Vercel's country header counts on Vercel only", async () => {
     const country = async () => {
       const ingest = fakeIngest();
