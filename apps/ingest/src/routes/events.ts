@@ -1,13 +1,20 @@
 import { Hono } from "hono";
 import type { EventSource } from "@soc/detections";
 import { signatureHits } from "@soc/detections";
-import { eventBatchSchema, INGEST_LIMITS, isOwnScan, PUBLIC_KEY_RE } from "@soc/shared";
+import {
+  eventBatchSchema,
+  INGEST_LIMITS,
+  isOwnScan,
+  isVisitorAddress,
+  PUBLIC_KEY_RE,
+  type ServerEvent,
+} from "@soc/shared";
 import { fail, type IngestEnv } from "../context.ts";
 import { parseJson, readCapped } from "../lib/body.ts";
 import { ingestConfig } from "../config.ts";
 import { MAX_VERIFICATIONS_PER_INVOCATION, settleBotClass } from "../lib/crawlers.ts";
 import { signedLimit } from "../lib/limits.ts";
-import { classifyEvent, eventFields } from "../lib/points.ts";
+import { classifyEvent, eventFields, isPageLoad } from "../lib/points.ts";
 import { dailySalt, visitorHash } from "../lib/salt.ts";
 import { authenticate } from "../lib/authenticate.ts";
 import { writeTraffic } from "../lib/write.ts";
@@ -67,15 +74,23 @@ export const eventRoutes = new Hono<IngestEnv>().post("/", async (c) => {
     ctx: c.executionCtx,
     budget: { left: MAX_VERIFICATIONS_PER_INVOCATION },
   };
-  const salt = parsed.data.events.some((e) => e.type === "pageview")
-    ? await dailySalt(c.env, c.executionCtx)
-    : "";
+  /** Views from the snippet and pages served: both count visitors, without knowing who they are. */
+  const isVisit = (e: ServerEvent) => e.type === "pageview" || isPageLoad(e);
+  const salt = parsed.data.events.some(isVisit) ? await dailySalt(c.env, c.executionCtx) : "";
+  /** One visitor's pages arrive together: worked out once, to spare the CPU budget. */
+  const visitors = new Map<string, Promise<string>>();
+  const visitorOf = (ip: string, ua: string) => {
+    const key = `${ip} ${ua}`;
+    const known = visitors.get(key) ?? visitorHash(salt, site.siteId, ip, ua);
+    visitors.set(key, known);
+    return known;
+  };
   const items: MonitorItem[] = [];
   let chars = 0;
   for (const e of parsed.data.events) {
     const ua = e.ua ?? "";
     const bot = await settleBotClass(classifyEvent(e), ua, e.ip, check);
-    const visitor = e.type === "pageview" ? await visitorHash(salt, site.siteId, e.ip, ua) : "";
+    const visitor = isVisit(e) && isVisitorAddress(e.ip) ? await visitorOf(e.ip, ua) : "";
     const fields = eventFields(site.domainAscii, e, source, { bot, visitorHash: visitor });
     // Page views relayed from the snippet are client-reported: counted, never
     // detected on. Neither is our own weekly scan looking for exposed files.

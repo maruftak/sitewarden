@@ -4,7 +4,7 @@
  * from D1, never from analytics data.
  */
 import { createDb, type RollupRow, type SiteRef } from "@soc/db";
-import { aeColumn as c, idSchema } from "@soc/shared";
+import { AE_SERVED, AE_VIEW, aeColumn as c, idSchema, topVisits, visitTotals } from "@soc/shared";
 import { jobsConfig, type Env, type TrafficSource } from "../env.ts";
 import { siteList } from "./uptime.ts";
 
@@ -33,27 +33,33 @@ async function aeSql(ae: Ae, query: string): Promise<AeRow[]> {
   return Array.isArray(body.data) ? body.data : [];
 }
 
-/** Top N keys per site from (site, key, n) rows sorted by n descending. */
+/** Top N keys per site from (site, key, views, served) rows, most visited first. */
 function topPerSite(rows: AeRow[]): Map<string, [string, number][]> {
-  const out = new Map<string, [string, number][]>();
+  const bySite = new Map<string, { key: string; views: number; served: number }[]>();
   for (const r of rows) {
     const site = String(r.site ?? "");
-    const list = out.get(site) ?? [];
-    if (list.length < TOP) list.push([String(r.key ?? ""), num(r.n)]);
-    out.set(site, list);
+    const list = bySite.get(site) ?? [];
+    if (list.length < TOP)
+      list.push({ key: String(r.key ?? ""), views: num(r.views), served: num(r.served) });
+    bySite.set(site, list);
   }
-  return out;
+  return new Map(
+    [...bySite].map(([site, list]) => [site, topVisits(list).map((t) => [t.key, t.n])]),
+  );
 }
 
 export function rollupQueries(dataset: string, from: number, to: number) {
   if (!/^[a-z][a-z0-9_]{0,62}$/.test(dataset)) throw new Error("invalid dataset");
   const w = `_sample_interval * ${c("count")}`;
   const range = `timestamp >= toDateTime(${Math.floor(from / 1000)}) AND timestamp < toDateTime(${Math.floor(to / 1000)})`;
+  const visit = `${c("bot")} = 'human' AND (${AE_VIEW} OR ${AE_SERVED})`;
+  const top = (key: string) =>
+    `SELECT index1 AS site, ${key} AS key, sumIf(${w}, ${AE_VIEW}) AS views, sumIf(${w}, ${AE_SERVED}) AS served FROM ${dataset} WHERE ${range} AND ${visit} AND ${key} != '' GROUP BY site, key ORDER BY views DESC, served DESC LIMIT 5000`;
   return {
-    totals: `SELECT index1 AS site, sumIf(${w}, ${c("kind")} = 'pageview') AS pageviews, sumIf(${w}, ${c("bot")} != 'human') AS bots, sumIf(${w}, ${c("rules")} != '') AS attacks FROM ${dataset} WHERE ${range} GROUP BY site`,
-    visitors: `SELECT index1 AS site, count(DISTINCT ${c("visitor")}) AS visitors FROM ${dataset} WHERE ${range} AND ${c("kind")} = 'pageview' AND ${c("visitor")} != '' GROUP BY site`,
-    countries: `SELECT index1 AS site, ${c("country")} AS key, SUM(${w}) AS n FROM ${dataset} WHERE ${range} AND ${c("country")} != '' GROUP BY site, key ORDER BY n DESC LIMIT 5000`,
-    paths: `SELECT index1 AS site, ${c("path")} AS key, SUM(${w}) AS n FROM ${dataset} WHERE ${range} GROUP BY site, key ORDER BY n DESC LIMIT 5000`,
+    totals: `SELECT index1 AS site, sumIf(${w}, ${AE_VIEW}) AS views, sumIf(${w}, ${AE_SERVED}) AS served, sumIf(${w}, ${c("bot")} != 'human') AS bots, sumIf(${w}, ${c("rules")} != '') AS attacks FROM ${dataset} WHERE ${range} GROUP BY site`,
+    visitors: `SELECT index1 AS site, ${c("kind")} AS kind, count(DISTINCT ${c("visitor")}) AS visitors FROM ${dataset} WHERE ${range} AND (${AE_VIEW} OR ${AE_SERVED}) AND ${c("visitor")} != '' GROUP BY site, kind`,
+    countries: top(c("country")),
+    paths: top(c("path")),
   };
 }
 
@@ -71,20 +77,29 @@ async function fromAnalytics(
     aeSql(ae, q.paths),
   ]);
   const owner = new Map(sites.map((s) => [s.siteId, s.orgId]));
-  const visitorsBy = new Map(visitors.map((r) => [String(r.site), num(r.visitors)]));
+  const peopleOf = new Map<string, { t: number; kind: string; visitors: number }[]>();
+  for (const r of visitors) {
+    const list = peopleOf.get(String(r.site)) ?? [];
+    list.push({ t: from, kind: String(r.kind), visitors: num(r.visitors) });
+    peopleOf.set(String(r.site), list);
+  }
   const topCountries = topPerSite(countries);
   const topPaths = topPerSite(paths);
   return totals.flatMap((r) => {
     const siteId = String(r.site ?? "");
     const orgId = owner.get(siteId);
     if (!orgId || !idSchema.safeParse(siteId).success) return [];
+    const seen = visitTotals(
+      [{ t: from, views: num(r.views), served: num(r.served) }],
+      peopleOf.get(siteId) ?? [],
+    );
     return [
       {
         orgId,
         siteId,
         hour: from,
-        pageviews: Math.round(num(r.pageviews)),
-        visitors: Math.round(visitorsBy.get(siteId) ?? 0),
+        pageviews: Math.round(seen.pageviews),
+        visitors: Math.round(seen.visitors),
         botRequests: Math.round(num(r.bots)),
         attackEvents: Math.round(num(r.attacks)),
         topCountries: topCountries.get(siteId) ?? [],
@@ -106,8 +121,8 @@ async function fromDevMirror(
     const sum = await dev.summary(s.siteId, from, to);
     if (!sum.pageviews && !sum.requests) continue;
     const [countries, paths] = await Promise.all([
-      dev.top(s.siteId, from, to, "country", "all", TOP),
-      dev.top(s.siteId, from, to, "path", "all", TOP),
+      dev.top(s.siteId, from, to, "country", "humans", TOP),
+      dev.top(s.siteId, from, to, "path", "humans", TOP),
     ]);
     rows.push({
       orgId: s.orgId,

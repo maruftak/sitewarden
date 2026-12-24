@@ -137,7 +137,9 @@ describe("edge connector relays", () => {
     });
     expect(ok.status).toBe(202);
     const [agg, view] = written();
-    expect(agg).toMatchObject({ source: "edge", kind: "request", count: 40, visitor: "" });
+    // A page someone was served is a visit, so sites without the snippet see theirs.
+    expect(agg).toMatchObject({ source: "edge", kind: "page", count: 40 });
+    expect(agg?.visitor).toMatch(/^[0-9a-f]{16}$/);
     expect(view).toMatchObject({
       source: "edge",
       kind: "pageview",
@@ -145,6 +147,7 @@ describe("edge connector relays", () => {
       bot: "human",
     });
     expect(view?.visitor).toMatch(/^[0-9a-f]{16}$/);
+    expect(view?.visitor).not.toBe(agg?.visitor);
   });
 });
 

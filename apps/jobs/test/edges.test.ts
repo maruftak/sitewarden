@@ -110,18 +110,20 @@ describe("rollup edges", () => {
           data: ["GB", "BD", "TR", "US", "DE", "FR", "IN"].map((key, i) => ({
             site: a.siteId,
             key,
-            n: 10 - i,
+            views: 0,
+            served: 10 - i,
           })),
         });
       }
       if (q.includes("blob3 AS key")) return Response.json({ data: [] });
-      return Response.json({ data: [{ site: a.siteId, pageviews: 7 }, { site: b.siteId }, {}] });
+      return Response.json({ data: [{ site: a.siteId, served: 7 }, { site: b.siteId }, {}] });
     };
     const ae = { ...env, TRAFFIC_STORE: "ae", CF_ACCOUNT_ID: "acc", CF_API_TOKEN: "tok" } as Env;
     expect(await rollupHour(ae, now)).toBe(2);
     const [row] = await (
       await createDb(env).forOrg(a.orgId).forSite(a.siteId)
     ).select(schema.rollupsHourly, {});
+    expect(row?.pageviews).toBe(7);
     expect(row?.topCountries).toHaveLength(5);
     expect(row?.visitors).toBe(0);
     // Local mirror: a site with no traffic that hour gets no row.

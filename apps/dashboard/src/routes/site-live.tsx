@@ -23,7 +23,8 @@ const BADGE: Record<Kind, { label: string; cls: string }> = {
 
 function what(r: LiveRow): string {
   if (r.rules) return `Matched ${r.rules}`;
-  if (r.bot === "human") return r.kind === "pageview" ? "Viewed a page" : "Made a request";
+  if (r.bot === "human")
+    return r.kind === "pageview" || r.kind === "page" ? "Viewed a page" : "Made a request";
   return r.botName || botLabel(r.bot);
 }
 

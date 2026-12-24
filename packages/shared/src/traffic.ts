@@ -56,6 +56,58 @@ export function aeColumn(field: BlobField | DoubleField): string {
   return `double${(DOUBLE_FIELDS as readonly string[]).indexOf(field) + 1}`;
 }
 
+/** Analytics Engine conditions for the two ways a visit is seen (VIEW_KIND, PAGE_KIND). */
+export const AE_VIEW = `${aeColumn("kind")} = 'pageview'`;
+export const AE_SERVED = `(${aeColumn("kind")} = 'page' AND ${aeColumn("bot")} = 'human')`;
+
+/*
+ * Visits are counted once. Where the snippet runs, its views are the better
+ * number (people only, cached pages too). Elsewhere it's pages served to people.
+ */
+
+export interface VisitRow {
+  /** Start of the row's bucket (ms), which is never longer than a UTC day. */
+  t: number;
+  views: number;
+  served: number;
+}
+
+const dayOf = (t: number) => Math.floor(t / 86_400_000);
+
+/**
+ * That choice, day by day, for a chart or a total. Adding the snippet later
+ * doesn't wipe out the days before it, and a quiet hour stays quiet.
+ */
+export function visitCounts(rows: readonly VisitRow[]): number[] {
+  const withSnippet = new Set(rows.filter((r) => r.views > 0).map((r) => dayOf(r.t)));
+  return rows.map((r) => (withSnippet.has(dayOf(r.t)) ? r.views : r.served));
+}
+
+/** Totals over several days. Visitor codes change every day, so adding days up is exact. */
+export function visitTotals(
+  days: readonly VisitRow[],
+  people: readonly { t: number; kind: string; visitors: number }[],
+): Pick<TrafficSummary, "pageviews" | "visitors"> {
+  const withSnippet = new Set(days.filter((r) => r.views > 0).map((r) => dayOf(r.t)));
+  const add = (list: number[]) => list.reduce((n, x) => n + x, 0);
+  return {
+    pageviews: add(visitCounts(days)),
+    visitors: add(
+      people
+        .filter((p) => p.kind === (withSnippet.has(dayOf(p.t)) ? VIEW_KIND : PAGE_KIND))
+        .map((p) => p.visitors),
+    ),
+  };
+}
+
+/** The choice for a "top" list, whose rows come ranked by views, then by pages served. */
+export function topVisits(
+  rows: readonly { key: string; views: number; served: number }[],
+): TopRow[] {
+  const snippet = rows.some((r) => r.views > 0);
+  return rows.map((r) => ({ key: r.key, n: snippet ? r.views : r.served })).filter((r) => r.n > 0);
+}
+
 export const TRAFFIC_RANGES = {
   "24h": { ms: 86_400_000, bucketMs: 3_600_000 },
   "7d": { ms: 7 * 86_400_000, bucketMs: 6 * 3_600_000 },
@@ -80,8 +132,16 @@ export const TRAFFIC_DIMENSIONS = [
 export type TrafficDimension = (typeof TRAFFIC_DIMENSIONS)[number];
 export type TrafficAudience = "all" | "humans" | "bots";
 
+/**
+ * What a point is about: "pageview" from the snippet (or relayed by the edge
+ * connector), "page" for a page a server connector saw being served, "request"
+ * for anything else it saw, or an event type such as "auth.login.failure".
+ */
+export const VIEW_KIND = "pageview";
+export const PAGE_KIND = "page";
+
 export interface TrafficSummary {
-  /** Page views (snippet, or relayed by the edge connector). */
+  /** Page views by people: from the snippet if the site has it, else pages served. */
   pageviews: number;
   /** Distinct daily visitor hashes (approximate under sampling). */
   visitors: number;

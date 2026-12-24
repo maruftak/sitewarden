@@ -11,7 +11,10 @@ describe("Analytics Engine SQL", () => {
     expect(q).toContain(`index1 = '${SITE}'`);
     expect(q).toContain("timestamp >= toDateTime(1700000000)");
     expect(q).toContain("timestamp < toDateTime(1700086400)");
-    expect(q).toContain("sumIf(_sample_interval * double1, blob2 = 'pageview') AS pageviews");
+    expect(q).toContain("sumIf(_sample_interval * double1, blob2 = 'pageview') AS views");
+    expect(q).toContain(
+      "sumIf(_sample_interval * double1, (blob2 = 'page' AND blob6 = 'human')) AS served",
+    );
     expect(sql.visitors(DS, SITE, 0, 1000)).toContain("count(DISTINCT blob9)");
   });
 
@@ -30,6 +33,9 @@ describe("Analytics Engine SQL", () => {
     expect(q).toContain("LIMIT 10");
     expect(sql.top(DS, SITE, 0, 1000, "path", "bots", 5)).not.toContain("blob3 != ''");
     expect(sql.top(DS, SITE, 0, 1000, "path", "bots", 5)).toContain("blob6 != 'human'");
+    // People's top pages are visits: a login or a stylesheet isn't one.
+    expect(q).toContain("(blob2 = 'pageview' OR (blob2 = 'page' AND blob6 = 'human'))");
+    expect(q).toContain("ORDER BY views DESC, served DESC, key ASC");
   });
 
   test.each([
@@ -47,17 +53,27 @@ describe("Analytics Engine SQL", () => {
 
 describe("Analytics Engine store", () => {
   test("maps rows and converts seconds to milliseconds", async () => {
+    /** The day the snippet was added, in the seconds Analytics Engine answers with. */
+    const DAY2 = 1_699_920_000;
     const answers: Record<string, Record<string, unknown>[]> = {
-      pageviews: [{ pageviews: "12", requests: 3, bots: "4", attacks: 1 }],
-      visitors: [{ visitors: "7" }],
-      series: [{ t: 1_700_000_000, pageviews: 5, requests: 0, bots: 1, attacks: 0 }],
+      summary: [
+        { t: DAY2 - 86_400, views: 0, served: 30, requests: 2, bots: 1, attacks: 0 },
+        { t: DAY2, views: "12", served: 90, requests: 3, bots: "4", attacks: 1 },
+      ],
+      visitors: [
+        { t: DAY2 - 86_400, kind: "page", visitors: 20 },
+        { t: DAY2, kind: "page", visitors: 60 },
+        { t: DAY2, kind: "pageview", visitors: "7" },
+      ],
+      series: [{ t: 1_700_000_000, views: 5, served: 8, requests: 0, bots: 1, attacks: 0 }],
       key: [{ key: "GB", n: "9" }],
       live: [{ ts: 1_700_000_100, source: "snippet", kind: "pageview", path: "/", status: 0 }],
       max: [{ source: "edge", ts: 1_700_000_200 }],
     };
     const query = vi.fn(async (q: string) => {
-      if (q.includes("AS pageviews") && !q.includes("GROUP BY t")) return answers.pageviews ?? [];
+      if (q.includes("AS key, sumIf")) return answers.people ?? [];
       if (q.includes("AS visitors")) return answers.visitors ?? [];
+      if (q.includes("'1440' MINUTE")) return answers.summary ?? [];
       if (q.includes("GROUP BY t")) return answers.series ?? [];
       if (q.includes("AS key")) return answers.key ?? [];
       if (q.includes("max(timestamp)")) return answers.max ?? [];
@@ -65,13 +81,17 @@ describe("Analytics Engine store", () => {
     });
     const store = aeStore(DS, query);
     expect(await store.summary(SITE, 0, 1000)).toEqual({
-      pageviews: 12,
-      visitors: 7,
-      requests: 3,
-      botRequests: 4,
+      // Pages served on the day before the snippet, its own views from then on.
+      pageviews: 30 + 12,
+      visitors: 20 + 7,
+      requests: 5,
+      botRequests: 5,
       attacks: 1,
     });
-    expect((await store.series(SITE, 0, 3_600_000, 3_600_000))[0]?.t).toBe(1_700_000_000_000);
+    expect((await store.series(SITE, 0, 3_600_000, 3_600_000))[0]).toMatchObject({
+      t: 1_700_000_000_000,
+      pageviews: 5,
+    });
     expect(await store.top(SITE, 0, 1000, "country", "all", 5)).toEqual([{ key: "GB", n: 9 }]);
     expect((await store.live(SITE, 10))[0]).toMatchObject({
       ts: 1_700_000_100_000,
@@ -79,6 +99,25 @@ describe("Analytics Engine store", () => {
       rules: "",
     });
     expect(await store.lastSeen(SITE)).toEqual([{ source: "edge", ts: 1_700_000_200_000 }]);
+
+    // The snippet's views win over pages served, so nothing is counted twice…
+    answers.people = [
+      { key: "/menu", views: "8", served: 30 },
+      { key: "/", views: 4, served: 0 },
+      { key: "/cached-nowhere", views: 0, served: 50 },
+    ];
+    expect(await store.top(SITE, 0, 1000, "path", "humans", 5)).toEqual([
+      { key: "/menu", n: 8 },
+      { key: "/", n: 4 },
+    ]);
+    // …and without the snippet, pages served are the page views.
+    answers.summary = [{ t: DAY2, views: 0, served: 90, requests: 95, bots: 4, attacks: 1 }];
+    answers.series = [{ t: 1_700_000_000, views: 0, served: 8 }];
+    answers.people = [{ key: "/menu", views: 0, served: 30 }];
+    expect(await store.summary(SITE, 0, 1000)).toMatchObject({ pageviews: 90, visitors: 20 + 60 });
+    expect((await store.series(SITE, 0, 3_600_000, 3_600_000))[0]?.pageviews).toBe(8);
+    expect(await store.top(SITE, 0, 1000, "path", "humans", 5)).toEqual([{ key: "/menu", n: 30 }]);
+
     answers.max = [{ ts: 0 }];
     expect(await store.lastSeen(SITE)).toEqual([]);
   });
